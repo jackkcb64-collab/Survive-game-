@@ -164,8 +164,8 @@ const stdir=new Int8Array(W*H).fill(-1);
 const dirt=new Uint8Array(W*H), dirtHp=new Uint16Array(W*H), wfill=new Uint8Array(W*H), gHp=new Uint8Array(W*H), dig=new Uint8Array(W*H), pit=new Uint8Array(W*H), flood=new Uint8Array(W*H);
 const DIRT_HP=30, DIRT_MAX=12, GND_HP=40;
 const chests={};
-const PIL_N=6, PIL_MAX=10;
-function pilMax(tier){ const r=Math.random(); return tier===2?Math.round(150+r*50):(tier===1?Math.round(100+r*40):Math.round(60+r*30)); }
+const PIL_N=7, PIL_MAX=10;
+function pilMax(tier){ const r=Math.random(); return tier===3?Math.round(230+r*60):tier===2?Math.round(150+r*50):(tier===1?Math.round(100+r*40):Math.round(60+r*30)); }
 const topo=new Uint8Array(W*H);
 const HP=[0,24,32,1,1,1,1,1,48,10,1,60,90,1,1,120,180,1,30,30,48,6,40,60,120,255,255,1,60,255,180,270,255];
 const LIGHT_R=5;
@@ -232,7 +232,7 @@ function gen(){
   }
   player.x=sx+.5; player.y=sy+.5; player.z=0; player.zd=0; spawnX=sx+.5; spawnY=sy+.5;
   cam.x=player.x; cam.y=player.y;
-  { const placedC=[], tiers=[0,0,0,1,1,2]; let tries=0, sep=30;
+  { const placedC=[], tiers=[0,0,0,1,1,2,3]; let tries=0, sep=30;
     for(let q=tiers.length-1;q>0;q--){ const j=Math.floor(Math.random()*(q+1)); const t0=tiers[q]; tiers[q]=tiers[j]; tiers[j]=t0; }
     while(placedC.length<PIL_N&&tries<40000){
       tries++;
@@ -250,6 +250,15 @@ function gen(){
       for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const ni=(cy0+dy)*W+cx0+dx; if(ni!==ci){ obj[ni]=0; hp[ni]=0; } }
       obj[ci]=29; hp[ci]=mh; chests[ci]={tier:tier,spawned:false,mh:mh,rq:[]};
       placedC.push([cx0,cy0]);
+    }
+    { let fi=0, fd=-1, ti=-1;
+      for(let q=0;q<placedC.length;q++){ const dd=Math.hypot(placedC[q][0]+.5-player.x,placedC[q][1]+.5-player.y); if(dd>fd){ fd=dd; fi=q; } const cc=chests[placedC[q][1]*W+placedC[q][0]]; if(cc&&cc.tier===3) ti=q; }
+      if(ti>=0&&ti!==fi){
+        const a1=chests[placedC[ti][1]*W+placedC[ti][0]], a2=chests[placedC[fi][1]*W+placedC[fi][0]];
+        const t2=a2.tier; a1.tier=t2; a2.tier=3;
+        a1.mh=pilMax(a1.tier); hp[placedC[ti][1]*W+placedC[ti][0]]=a1.mh;
+        a2.mh=pilMax(3); hp[placedC[fi][1]*W+placedC[fi][0]]=a2.mh;
+      }
     }
   }
   { let placedM=0, triesM=0;
@@ -281,6 +290,7 @@ function gen(){
   wear.hat=wear.shirt=wear.pants=wear.boots=0; bootsHave=[0,0,0,0,0]; autoBack.clear(); seenGold=false; gotGoldRaw=false;
   tools.axe=tools.pick=tools.sword=tools.saxe=tools.spick=tools.ssword=false;
   tools.bow=tools.gun=tools.rpg=tools.spear=tools.sspear=tools.ispear=false;
+  tools.ibow=tools.gbow=tools.m16=false;
   tools.shovel=false; tools.iaxe=tools.ipick=tools.isword=false; tools.gspear=tools.gsword=tools.gpick=false;
   seenStone=false; seenIron=false; gotIron=false; seenGold=false; gotGoldRaw=false;
   resetWorld();
@@ -467,8 +477,8 @@ const tools={shovel:false,axe:false,pick:false,sword:false,saxe:false,spick:fals
 const panel=document.getElementById('panel'), ptitle=document.getElementById('ptitle'), pbody=document.getElementById('pbody');
 let panelOpen=null;
 const ITEMS=[['dirt','🟫','ดิน'],['wood','🪵','ไม้'],['stone','🪨','หิน'],['berry','🍓','เบอร์รี่'],['flower','🌸','ดอกไม้'],['potion','🧪','ยารักษา'],['grass','🌿','หญ้า'],['arrow','➶','ลูกธนู'],['iron','🟠','เหล็กดิบ'],['ingot','🔩','แท่งเหล็ก'],['furnace','🔥','เตาเผา'],['torch','🕯️','คบเพลิง'],['bwood','🟫','บล็อกไม้'],['bstone','⬜','บล็อกหิน'],['mix','🥗','อาหารผสม'],['stairs','🪜','บันได'],['spike','🔱','ไม้แหลม'],['scaf','🥢','นั่งร้าน'],['slime','🟢','เมือกสไลม์'],['coal','⚫','ถ่านหิน'],['bullet','🔸','กระสุน'],['ibullet','🔹','กระสุนเหล็ก'],['meat','🥩','เนื้อดิบ'],['cooked','🍖','เนื้อย่าง'],['leather','🟤','หนัง'],['tnt','💣','TNT'],['rope','🪢','เชือก'],['goldraw','🟡','ทองดิบ'],['gingot','🥇','แท่งทอง'],['dwood','🚪','ประตูไม้'],['dstone','🚪','ประตูหิน'],['diron','🚪','ประตูเหล็ก'],['bmetal','🟦','บล็อกเหล็ก'],['mine','💥','กับดักระเบิด'],['rocket','🧨','จรวด'],['farrow','☄️','ลูกธนูไฟ']];
-const ICON={slime:'🟢',scaf:'🥢',dirt:'🟤',shovel:'🪏',wood:'🪵',stone:'🪨',berry:'🍓',flower:'🌸',potion:'🧪',grass:'🌿',arrow:'➶',bow:'🏹',axe:'🪓',pick:'⛏️',sword:'🗡️',saxe:'🪓',spick:'⛏️',ssword:'🗡️',iaxe:'🪓',ipick:'⛏️',isword:'🗡️',iron:'🟠',ingot:'🔩',furnace:'🔥',torch:'🕯️',bwood:'🟫',bstone:'⬜',mix:'🥗',stairs:'🪜',spike:'🔱',gun:'🔫',bullet:'🔸',ibullet:'🔹',coal:'⚫',spear:'🥢',sspear:'🥢',ispear:'🥢',rpg:'🚀',rocket:'🧨',meat:'🥩',cooked:'🍖',leather:'🟤',tnt:'💣',rope:'🪢',goldraw:'🟡',gingot:'🥇',gpick:'⛏️',gsword:'🗡️',gspear:'🥢',dwood:'🚪',dstone:'🚪',diron:'🚪',bmetal:'🟦',mine:'💥',farrow:'☄️'};
-const TIER={shovel:'ไม้',axe:'ไม้',pick:'ไม้',sword:'ไม้',saxe:'หิน',spick:'หิน',ssword:'หิน',bow:'ไม้',iaxe:'เหล็ก',ipick:'เหล็ก',isword:'เหล็ก',gun:'เหล็ก',spear:'ไม้',sspear:'หิน',ispear:'เหล็ก',rpg:'เหล็ก',gpick:'ทอง',gsword:'ทอง',gspear:'ทอง'};
+const ICON={slime:'🟢',scaf:'🥢',dirt:'🟤',shovel:'🪏',wood:'🪵',stone:'🪨',berry:'🍓',flower:'🌸',potion:'🧪',grass:'🌿',arrow:'➶',bow:'🏹',axe:'🪓',pick:'⛏️',sword:'🗡️',saxe:'🪓',spick:'⛏️',ssword:'🗡️',iaxe:'🪓',ipick:'⛏️',isword:'🗡️',iron:'🟠',ingot:'🔩',furnace:'🔥',torch:'🕯️',bwood:'🟫',bstone:'⬜',mix:'🥗',stairs:'🪜',spike:'🔱',gun:'🔫',m16:'🔫',ibow:'🏹',gbow:'🏹',bullet:'🔸',ibullet:'🔹',coal:'⚫',spear:'🥢',sspear:'🥢',ispear:'🥢',rpg:'🚀',rocket:'🧨',meat:'🥩',cooked:'🍖',leather:'🟤',tnt:'💣',rope:'🪢',goldraw:'🟡',gingot:'🥇',gpick:'⛏️',gsword:'🗡️',gspear:'🥢',dwood:'🚪',dstone:'🚪',diron:'🚪',bmetal:'🟦',mine:'💥',farrow:'☄️'};
+const TIER={shovel:'ไม้',axe:'ไม้',pick:'ไม้',sword:'ไม้',saxe:'หิน',spick:'หิน',ssword:'หิน',bow:'ไม้',ibow:'เหล็ก',gbow:'ทอง',m16:'ทอง',iaxe:'เหล็ก',ipick:'เหล็ก',isword:'เหล็ก',gun:'เหล็ก',spear:'ไม้',sspear:'หิน',ispear:'เหล็ก',rpg:'เหล็ก',gpick:'ทอง',gsword:'ทอง',gspear:'ทอง'};
 
 /* ---------- ไอคอนวาดด้วยโค้ด (v44) ---------- */
 const IC_OL='#2b1d10', ICS=64, ICC={};
@@ -669,6 +679,10 @@ function icDraw(id,c){
       icP(c,[6,20,54,20,54,32,26,32,26,34,6,34],'#4a4f55'); icP(c,[24,32,40,32,34,56,20,56],'#2f3338');
       icR(c,8,22,44,3,'#7a8088',0); icC(c,33,38,0.1,'#000',0);
       c.strokeStyle=IC_OL; c.lineWidth=2.4; c.beginPath(); c.arc(32,34,5,0,3.14); c.stroke(); break;
+    case 'm16':
+      icP(c,[2,22,58,22,58,30,30,30,30,32,2,34],'#2f3338'); icP(c,[26,30,36,30,34,54,24,54],'#16181b');
+      icR(c,4,22,50,3,'#6c737b',0); icP(c,[2,22,2,36,-2,36,-2,22],'#6b4423');
+      c.strokeStyle=IC_OL; c.lineWidth=2.4; c.beginPath(); c.arc(42,33,4,0,3.14); c.stroke(); break;
     case 'rpg':
       c.save(); c.translate(32,32); c.rotate(-Math.PI/6);
       icR(c,-28,-7,48,14,'#6b7a4a'); icP(c,[20,-9,34,-3,34,3,20,9],'#d6453a');
@@ -678,9 +692,9 @@ function icDraw(id,c){
       icR(c,-7,-14,14,36,'#f4f0e6'); icP(c,[-7,-14,0,-30,7,-14],'#d6453a');
       icP(c,[-7,10,-15,24,-7,22],'#d6453a'); icP(c,[7,10,15,24,7,22],'#d6453a'); icR(c,-7,-4,14,6,'#d6453a');
       icFlame(c,0,32,.5); c.restore(); break;
-    case 'bow':
+    case 'bow': case 'ibow': case 'gbow':
       c.strokeStyle=IC_OL; c.lineWidth=7; c.lineCap='round'; c.beginPath(); c.moveTo(20,6); c.quadraticCurveTo(58,32,20,58); c.stroke();
-      c.strokeStyle='#a8703a'; c.lineWidth=4; c.stroke();
+      c.strokeStyle=id==='gbow'?'#e0b020':(id==='ibow'?'#9fb6cc':'#a8703a'); c.lineWidth=4; c.stroke();
       c.strokeStyle='#f2ead8'; c.lineWidth=1.6; c.beginPath(); c.moveTo(20,6); c.lineTo(20,58); c.stroke(); break;
     default: return false;
   }
@@ -702,9 +716,9 @@ function IC(id){
   return e||'';
 }
 function toolKind(id){
-  return (id==='axe'||id==='saxe'||id==='iaxe')?'axe':(id==='pick'||id==='spick'||id==='ipick'||id==='gpick')?'pick':(id==='sword'||id==='ssword'||id==='isword'||id==='gsword')?'sword':(id==='spear'||id==='sspear'||id==='ispear'||id==='gspear')?'spear':id;
+  return (id==='bow'||id==='ibow'||id==='gbow')?'bow':(id==='axe'||id==='saxe'||id==='iaxe')?'axe':(id==='pick'||id==='spick'||id==='ipick'||id==='gpick')?'pick':(id==='sword'||id==='ssword'||id==='isword'||id==='gsword')?'sword':(id==='spear'||id==='sspear'||id==='ispear'||id==='gspear')?'spear':id;
 }
-function tierOf(id){ return (id==='gpick'||id==='gsword'||id==='gspear')?4:(id==='iaxe'||id==='ipick'||id==='isword'||id==='ispear')?3:((id==='saxe'||id==='spick'||id==='ssword'||id==='sspear')?2:1); }
+function tierOf(id){ return id==='gbow'?4:id==='ibow'?3:(id==='gpick'||id==='gsword'||id==='gspear')?4:(id==='iaxe'||id==='ipick'||id==='isword'||id==='ispear')?3:((id==='saxe'||id==='spick'||id==='ssword'||id==='sspear')?2:1); }
 function isStoneTool(id){ return id==='saxe'||id==='spick'||id==='ssword'||id==='sspear'; }
 let seenStone=false, seenIron=false, gotIron=false, seenGold=false, gotGoldRaw=false;
 const furnaces={};
@@ -835,7 +849,7 @@ const RECIPES=[
   {id:'ssword',icon:'🗡️',name:'ดาบหิน',desc:'ดาบที่แข็งกว่า (ยังไม่มีศัตรู)',cost:{wood:2,stone:4},stone:true},
   {id:'potion',icon:'🧪',name:'ยารักษา',desc:'ดื่มแล้วเลือด +10 (ถือแล้วกดปุ่มกิน) ทำซ้ำได้',cost:{flower:3},item:true},
   {id:'rope',icon:'🪢',name:'เชือก',desc:'หญ้า 3 ได้เชือก 1 เส้น ใช้ทำธนู ทำซ้ำได้',cost:{grass:3},item:true},
-  {id:'bow',icon:'🏹',name:'ธนู',desc:'ถือแล้วกดปุ่มตี จะยิงลูกธนู ใช้ไม้ 3 + เชือก 2',cost:{wood:3,rope:2}},
+  {id:'bow',icon:'🏹',name:'ธนู',desc:'ถือแล้วกดปุ่มตี ยิงลูกธนู แรง 8 (ไฟ 12) ใช้ไม้ 3 + เชือก 2',cost:{wood:3,rope:2}},
   {id:'arrow',icon:'➶',name:'ลูกธนู',desc:'ไม้ 1 หิน 1 หญ้า 1 ได้ 10 ลูก ทำซ้ำได้',cost:{wood:1,stone:1,grass:1},stone:true,item:true,gives:10},
   {id:'hat1',icon:'🧢',name:'หมวกหญ้า',desc:'สวมเอง ลดความเสียหายจากซอมบี้ 5%',cost:{grass:3},worn:true,slot:'hat',tier:1},
   {id:'shirt1',icon:'👕',name:'เสื้อหญ้า',desc:'สวมเอง ลดความเสียหายจากซอมบี้ 5%',cost:{grass:6},worn:true,slot:'shirt',tier:1},
@@ -858,6 +872,9 @@ const RECIPES=[
   {id:'shirt4',icon:'👕',name:'เสื้อทอง',desc:'อัพเกรดจากเสื้อเหล็ก สวมเอง ลดความเสียหายจากซอมบี้ 20%',cost:{gingot:3},worn:true,slot:'shirt',tier:4,gold:true,up:3,needTxt:'ต้องสวมเสื้อเหล็กอยู่ก่อน'},
   {id:'pants4',icon:'👖',name:'กางเกงทอง',desc:'อัพเกรดจากกางเกงเหล็ก สวมเอง ลดความเสียหายจากซอมบี้ 20%',cost:{gingot:3},worn:true,slot:'pants',tier:4,gold:true,up:3,needTxt:'ต้องสวมกางเกงเหล็กอยู่ก่อน'},
   {id:'boots4',icon:'👢',name:'รองเท้าทอง',desc:'อัพเกรดจากรองเท้าเหล็ก สวมเอง ลดความเสียหายจากซอมบี้ 20% วิ่งเร็วขึ้น 25%',cost:{gingot:3},worn:true,slot:'boots',tier:4,gold:true,up:3,needTxt:'ต้องสวมรองเท้าเหล็กอยู่ก่อน'},
+  {id:'ibow',icon:'🏹',name:'ธนูเหล็ก',desc:'อัพเกรดจากธนูไม้ ยิงแรง 12 (ไฟ 18) ไกล 10 ช่อง เร็วขึ้น',cost:{ingot:7,rope:4},iron:true,from:'bow',needTxt:'ต้องมีธนูไม้ก่อน'},
+  {id:'gbow',icon:'🏹',name:'ธนูทอง',desc:'อัพเกรดจากธนูเหล็ก ยิงแรง 16 (ไฟ 24) ไกล 12 ช่อง เร็วที่สุด',cost:{gingot:10,ingot:5},gold:true,from:'ibow',needTxt:'ต้องมีธนูเหล็กก่อน'},
+  {id:'m16',icon:'🔫',name:'ปืน M16',desc:'อัพเกรดจากปืน ถือกดตี ยิงรัว 0.12 วิ ระยะ 10 ช่อง ใช้กระสุนเดียวกัน แรงตามกระสุน',cost:{gingot:5,ingot:2},gold:true,iron:true,from:'gun',needTxt:'ต้องมีปืนก่อน'},
   {id:'gspear',icon:'🥢',name:'หอกทอง',desc:'อัพเกรดจากหอกเหล็ก แทงไปข้างหน้า 2 ช่อง ดาเมจซอมบี้ 16',cost:{gingot:3},gold:true,from:'ispear',needTxt:'ต้องมีหอกเหล็กก่อน'},
   {id:'gsword',icon:'🗡️',name:'ดาบทอง',desc:'อัพเกรดจากดาบเหล็ก ตีซอมบี้ 18 ฟาดขวาง 3 ช่อง',cost:{gingot:3},gold:true,from:'isword',needTxt:'ต้องมีดาบเหล็กก่อน'},
   {id:'gpick',icon:'⛏️',name:'พิกเกิลทอง',desc:'อัพเกรดจากพิกเกิลเหล็ก ขุดหิน 1 ครั้ง ขุดแร่ 2 ครั้ง',cost:{gingot:3},gold:true,from:'ipick',needTxt:'ต้องมีพิกเกิลเหล็กก่อน'},
@@ -867,11 +884,11 @@ const RECIPES=[
   {id:'bmetal',icon:'🟦',name:'บล็อกเหล็ก',desc:'แท่งเหล็ก 2 = 1 อัน ทำลายไม่ได้เลย ซ้อนได้ 3 ชั้น วางแล้วถาวร',cost:{ingot:2},iron:true,item:true},
   {id:'mine',icon:'💥',name:'กับดักระเบิด',desc:'TNT 1 + หิน 2 ฝังดิน ศัตรูเหยียบแล้วระเบิด วงรัศมี 3 ช่อง',cost:{tnt:1,stone:2},stone:true,item:true},
   {id:'tnt',icon:'💣',name:'TNT',desc:'ถ่านหิน 2 + ไม้ 2 วางแล้วหันหน้ากดตี นับถอยหลัง 3 วิแล้วระเบิด วงรัศมี 3 ช่อง',cost:{coal:2,wood:2},item:true},
-  {id:'farrow',icon:'☄️',name:'ลูกธนูไฟ',desc:'ลูกธนู 5 + ถ่านหิน 1 ได้ 5 ลูก ยิงแรง 4 เท่า ติดไฟ 3 วิ ยิงโดน TNT ระเบิด',cost:{arrow:5,coal:1},item:true,gives:5},
+  {id:'farrow',icon:'☄️',name:'ลูกธนูไฟ',desc:'ลูกธนู 5 + ถ่านหิน 1 ได้ 5 ลูก ยิงแรง 12 ติดไฟ 5 วิ ยิงโดน TNT ระเบิด',cost:{arrow:5,coal:1},item:true,gives:5},
   {id:'mix',icon:'🥗',name:'อาหารผสม',desc:'หญ้า 1 + เบอร์รี่ 1 กินแล้วเลือด +4 อิ่ม +30 ทำซ้ำได้',cost:{grass:1,berry:1},item:true},
   {id:'bullet',icon:'🔸',name:'กระสุน',desc:'หิน 1 + ถ่านหิน 1 ได้ 5 นัด',cost:{stone:1,coal:1},item:true,gives:5,stone:true},
   {id:'ibullet',icon:'🔹',name:'กระสุนเหล็ก',desc:'แท่งเหล็ก 1 + ถ่านหิน 1 ได้ 5 นัด แรง 18',cost:{ingot:1,coal:1},item:true,gives:5,iron:true},
-  {id:'gun',icon:'🔫',name:'ปืน',desc:'ถือแล้วกดปุ่มตี ยิงกระสุน เล็งซอมบี้ใกล้สุดอัตโนมัติ แรง 10 ระยะ 9 ช่อง',cost:{ingot:5,wood:2},iron:true},
+  {id:'gun',icon:'🔫',name:'ปืน',desc:'ถือแล้วกดปุ่มตี ยิงกระสุน เล็งซอมบี้ใกล้สุดอัตโนมัติ แรง 10 ระยะ 9 ช่อง ใช้แท่งเหล็ก 7 + ไม้ 2 + ทอง 1',cost:{ingot:7,wood:2,gingot:1},iron:true,gold:true},
   {id:'spike',icon:'🔱',name:'ไม้แหลม',desc:'ไม้ 2 = 1 อัน วางกั้นทาง ซอมบี้ที่ชนเลือดลด 2 ต่อวินาที เลือด 30',cost:{wood:2},item:true},
   {id:'stairs',icon:'🪜',name:'บันได',desc:'ไม้ 2 = 1 อัน วางแล้วเดินขึ้นบล็อกได้ ทิศขึ้นคือทิศที่หันหน้าตอนวาง',cost:{wood:2},item:true},
   {id:'scaf',icon:'🥢',name:'นั่งร้าน',desc:'ไม้ 1 ได้ 2 อัน วางเป็นกิ่งไม้ตั้งตรง ซ้อนได้ 2 แท่งต่อช่อง เดินทะลุได้ วางบล็อกทับได้ ทุบแท่งไม้ก่อนบล็อก',cost:{wood:1},item:true,gives:2},
@@ -884,7 +901,7 @@ const RECIPES=[
   {id:'ipick',icon:'⛏️',name:'พิกเกิลเหล็ก',desc:'ขุดหิน 1 ครั้ง ขุดเหล็ก 2 ครั้ง',cost:{ingot:3,wood:2},iron:true},
   {id:'isword',icon:'🗡️',name:'ดาบเหล็ก',desc:'ตีซอมบี้ 14 ฟาดขวาง 3 ช่อง',cost:{ingot:2,wood:1},iron:true},
 ];
-const FAM={axe:['axe','saxe','iaxe'],pick:['pick','spick','ipick','gpick'],sword:['sword','ssword','isword','gsword'],spear:['spear','sspear','ispear','gspear']};
+const FAM={axe:['axe','saxe','iaxe'],pick:['pick','spick','ipick','gpick'],sword:['sword','ssword','isword','gsword'],spear:['spear','sspear','ispear','gspear'],bow:['bow','ibow','gbow']};
 function famOf(id){ for(const k in FAM){ const i=FAM[k].indexOf(id); if(i>=0) return FAM[k]; } return null; }
 function higherOwned(id){ const f=famOf(id); if(!f) return false; for(let j=f.indexOf(id)+1;j<f.length;j++) if(tools[f[j]]) return true; return false; }
 function reqOk(r){ if(r.up) return wear[r.slot]===r.up; if(r.from) return !!tools[r.from]; return true; }
@@ -972,7 +989,8 @@ function smelt(){
 const LOOT=[
   [['wood',12,25,'ไม้'],['stone',12,25,'หิน'],['arrow',12,25,'ลูกธนู'],['coal',5,10,'ถ่านหิน'],['cooked',5,8,'เนื้อย่าง'],['potion',3,5,'ยารักษา'],['ingot',2,4,'แท่งเหล็ก'],['farrow',3,5,'ลูกธนูไฟ']],
   [['ingot',5,10,'แท่งเหล็ก'],['tnt',3,5,'TNT'],['bullet',12,25,'กระสุน'],['spike',5,8,'ไม้แหลม'],['torch',8,13,'คบเพลิง'],['mine',1,2,'กับดักระเบิด'],['bmetal',1,2,'บล็อกเหล็ก']],
-  [['gingot',4,6,'แท่งทอง'],['rocket',5,5,'จรวด'],['ibullet',12,25,'กระสุนเหล็ก'],['diron',3,3,'ประตูเหล็ก'],['bmetal',3,4,'บล็อกเหล็ก']]
+  [['gingot',4,6,'แท่งทอง'],['rocket',5,5,'จรวด'],['ibullet',12,25,'กระสุนเหล็ก'],['diron',3,3,'ประตูเหล็ก'],['bmetal',3,4,'บล็อกเหล็ก']],
+  [['gingot',7,10,'แท่งทอง'],['rocket',6,9,'จรวด'],['ibullet',20,35,'กระสุนเหล็ก'],['ingot',10,15,'แท่งเหล็ก'],['diron',3,5,'ประตูเหล็ก'],['bmetal',4,6,'บล็อกเหล็ก']]
 ];
 function pillarHit(tx,ty){
   const i=ty*W+tx, c=chests[i]; if(!c||obj[i]!==29) return;
@@ -991,7 +1009,7 @@ function pillarHit(tx,ty){
 function pillarBreak(i){
   const c=chests[i], tx=i%W, ty=(i-tx)/W, px=tx+.5, py=ty+.5, tier=c?c.tier:0;
   for(const z of zombies) if(z.pil===i&&!z.fading){ z.fading=true; z.fade=1; }
-  const pool=LOOT[tier], got={}, order=[];
+  const pool=LOOT[tier]||LOOT[2], got={}, order=[];
   for(let k=0;k<5;k++){
     const it=pool[Math.floor(Math.random()*pool.length)];
     const n=it[1]+Math.floor(Math.random()*(it[2]-it[1]+1));
@@ -1006,7 +1024,7 @@ function pillarBreak(i){
     if(it[0]==='gingot') seenGold=true;
   }
   obj[i]=0; hp[i]=0; delete chests[i];
-  burst(px*T,py*T,tier===2?'#ffd84a':(tier===1?'#cfe3f3':'#c28a4e'),26);
+  burst(px*T,py*T,tier===3?'#5fe05a':tier===2?'#ffd84a':(tier===1?'#cfe3f3':'#c28a4e'),26);
   burst(px*T,py*T,'#9aa0a6',14);
   shake.i=-1; shake.t=.35;
   popup(px*T,py*T-16,'เสาพัง!');
@@ -1174,7 +1192,8 @@ function semi(x,y){
 }
 function attack(){
   if(dead||panelOpen||cool>0) return;
-  if(held()==='bow'){ shootBow(); return; }
+  if(toolKind(held())==='bow'){ shootBow(); return; }
+  if(held()==='m16'){ shootGun(true); return; }
   if(held()==='gun'){ shootGun(); return; }
   if(held()==='rpg'){ shootRpg(); return; }
   const A=aim(player.dx,player.dy);
@@ -1907,7 +1926,7 @@ function drawObj0(tx,ty,t){
   if(!o) return;
   if(o===29){
     const c=chests[i], tier=c?c.tier:0, mh=c?c.mh:1, pct=Math.max(0,Math.min(1,hp[i]/mh));
-    const trim=tier===2?'#ffd84a':(tier===1?'#cfe3f3':'#c28a4e'), trimD=tier===2?'#a8801a':(tier===1?'#6c93b5':'#7a4f26');
+    const trim=tier===3?'#5fe05a':(tier===2?'#ffd84a':(tier===1?'#cfe3f3':'#c28a4e')), trimD=tier===3?'#2b8a2a':(tier===2?'#a8801a':(tier===1?'#6c93b5':'#7a4f26'));
     const jit=(shake.i===i&&shake.t>0)?Math.sin(t*60)*2:0;
     const cxp=tx*T+T/2+jit, by=ty*T+T-4, PH=60;
     ctx.fillStyle='rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(cxp,by+1,17,6,0,0,6.283); ctx.fill();
@@ -1923,7 +1942,7 @@ function drawObj0(tx,ty,t){
     if(pct<.35){ ctx.strokeStyle='rgba(30,30,34,.75)'; ctx.lineWidth=1.6; ctx.beginPath(); ctx.moveTo(cxp+4,by-26); ctx.lineTo(cxp+1,by-20); ctx.lineTo(cxp+5,by-12); ctx.moveTo(cxp-6,by-24); ctx.lineTo(cxp-2,by-28); ctx.stroke(); }
     ctx.strokeStyle='rgba(0,0,0,.55)'; ctx.lineWidth=1.3; ctx.strokeRect(cxp-9,by-PH+8,18,PH-16);
     const summ=!!(c&&c.rq&&c.rq.length), pu=.5+.5*Math.sin(t*(summ?9:3)), oy=by-PH-9+Math.sin(t*2)*1.5;
-    const gc=summ?'255,59,47':(tier===2?'255,216,74':(tier===1?'160,210,245':'230,170,100'));
+    const gc=summ?'255,59,47':(tier===3?'110,255,100':tier===2?'255,216,74':(tier===1?'160,210,245':'230,170,100'));
     const gr=ctx.createRadialGradient(cxp,oy,1,cxp,oy,17); gr.addColorStop(0,'rgba('+gc+','+(.5+.4*pu)+')'); gr.addColorStop(1,'rgba('+gc+',0)');
     ctx.fillStyle=gr; ctx.beginPath(); ctx.arc(cxp,oy,17,0,6.283); ctx.fill();
     ctx.fillStyle=summ?'#ff4a3a':trim; ctx.beginPath(); ctx.moveTo(cxp,oy-7); ctx.lineTo(cxp+5,oy); ctx.lineTo(cxp,oy+7); ctx.lineTo(cxp-5,oy); ctx.closePath(); ctx.fill();
@@ -2398,12 +2417,12 @@ function darkness(){
   return 1-(t-e)/12;
 }
 function startNight(){
-  nightLeft=0; startScNight(); placeHm();
+  nightLeft=0; startScNight(); placeHm(); if(dayNum%5===0) startWave();
   say('🌙 กลางคืนมาแล้ว ซอมบี้และอัศวินไร้หัวออกมาแล้ว ระวัง',3200);
 }
 function dawnFade(){
   znActive=false;
-  for(const z of zombies){ if((z.sc||z.hm)&&!z.fading){ z.fading=true; z.fade=1; z.fuse=-1; } }
+  for(const z of zombies){ if((z.sc||z.hm||z.wv)&&!z.fading){ z.fading=true; z.fade=1; z.fuse=-1; } }
 }
 function endNight(){
   nightLeft=0; bossDayPassed(); hmDayPassed(); topUpSlimes(15);
@@ -2417,8 +2436,35 @@ function lit(x,y){
   return false;
 }
 const earrows=[];
+function dayMul(){ return 1+0.01*Math.max(0,dayNum-1); }
+function waveSize(){ return 30+5*Math.max(0,Math.floor(dayNum/5)-1); }
+function mkWv(kind,x,y){
+  const k=Math.min(dayNum,4)-1, hpz=Math.round((10+3*k)*1.4);
+  const boom=kind==='b', skel=kind==='s', big=kind==='g';
+  let hb=skel?8:big?112:(boom?Math.max(4,Math.round(hpz*.6)):hpz);
+  hb=Math.max(1,Math.round(hb*dayMul()));
+  return {x:x,y:y,hp:hb,maxhp:hb,speed:big?1.5:2.5*(boom?1.1:1),big:big,skel:skel,aoeT:0,burn:0,slamT:0,
+    cd:.3,t:Math.random()*10,flash:0,fx:0,fy:1,fade:1,fading:false,side:Math.random()<.5?1:-1,stuck:0,boom:boom,fuse:-1,wv:true};
+}
+function startWave(){
+  const n=waveSize(); let got=0;
+  for(let q=0;q<n;q++){
+    const r0=Math.random(), kind=r0<.1?'g':(r0<.3?'b':(r0<.45?'s':'n'));
+    for(let tr=0;tr<60;tr++){
+      const a=Math.random()*6.283, r=22+Math.random()*6;
+      const x=player.x+Math.cos(a)*r, y=player.y+Math.sin(a)*r;
+      if(x<2||y<2||x>W-2||y>H-2) continue;
+      if(!boxFree(x,y)) continue;
+      const zs0=zSurf(x,y);
+      if(!(zs0===zs0&&zs0<=1.05)) continue;
+      const z=mkWv(kind,x,y); z.z=zs0; zombies.push(z); got++; break;
+    }
+  }
+  say('⚠️ คลื่นสัตว์ประหลาด '+got+' ตัว กำลังมุ่งหน้ามาหาคุณ!',5000);
+  return got;
+}
 function spawnZombie(big){
-  let nz=0; for(const q of zombies) if(!q.tribe&&!q.sl) nz++;
+  let nz=0; for(const q of zombies) if(!q.tribe&&!q.sl&&!q.wv) nz++;
   if(nz>=60) return;
   for(let n=0;n<25;n++){
     const a=Math.random()*6.283, r=10+Math.random()*3;
@@ -2428,7 +2474,7 @@ function spawnZombie(big){
       const boom0=(!big&&dayNum>=2&&Math.random()<.25);
       const boom=boom0&&!(dayNum>=3&&Math.random()<.2);
       const skel=(!big&&!boom&&dayNum>=3&&Math.random()<.2);
-      const hb=skel?8:big?112:(boom?Math.max(4,Math.round(hpz*.6)):hpz);
+      const hb=Math.max(1,Math.round((skel?8:big?112:(boom?Math.max(4,Math.round(hpz*.6)):hpz))*dayMul()));
       zombies.push({x:x,y:y,hp:hb,maxhp:hb,speed:big?1.5:2.5*(boom?1.1:1),big:!!big,skel:skel,aoeT:0,burn:0,slamT:0,
         cd:.3,t:Math.random()*10,flash:0,fx:0,fy:1,fade:1,fading:false,side:Math.random()<.5?1:-1,stuck:0,boom:boom,fuse:-1});
       return;
@@ -2585,7 +2631,7 @@ function moveZombie(z,vx,vy,dt){
   } else z.stk=0;
 }
 const booms=[];
-const TRIBE_N=[[8,2,0],[6,3,1],[5,3,2]];
+const TRIBE_N=[[8,2,0],[6,3,1],[5,3,2],[10,0,0]];
 function pilGuards(ci){ let n=0; for(const z of zombies) if(z.pil===ci&&!z.fading) n++; return n; }
 function spawnGuard(ci,tk,minP){
   const cx=ci%W+.5, cy=Math.floor(ci/W)+.5;
@@ -2600,8 +2646,9 @@ function spawnGuard(ci,tk,minP){
     if(!(zs0===zs0&&zs0<=1.05&&zFree(x,y,zs0))) continue;
     let near=false; for(const q of zombies){ if(q.pil===ci&&!q.fading&&Math.hypot(q.x-x,q.y-y)<sep){ near=true; break; } }
     if(near) continue;
-    const hb=(tk==='t')?24:(tk==='b'?90:42);
-    zombies.push({x:x,y:y,z:zs0,hp:hb,maxhp:hb,speed:2.5*(tk==='b'?1.5:1),big:false,skel:false,boom:false,fuse:-1,aoeT:0,burn:0,slamT:0,
+    const gr=!!(chests[ci]&&chests[ci].tier===3);
+    const hb=gr?84:((tk==='t')?24:(tk==='b'?90:42));
+    zombies.push({gr:gr,x:x,y:y,z:zs0,hp:hb,maxhp:hb,speed:gr?3.5:2.5*(tk==='b'?1.5:1),big:false,skel:false,boom:false,fuse:-1,aoeT:0,burn:0,slamT:0,
       cd:.3,t:Math.random()*10,flash:0,fx:0,fy:1,fade:1,fading:false,side:Math.random()<.5?1:-1,stuck:0,
       tribe:true,tk:tk,pil:ci,hx:cx,hy:cy,agg:false,wx:x,wy:y,wt:0,bs:0,bt:0,bcd:2});
     return true;
@@ -2986,7 +3033,7 @@ function drawTribe(z){
   const px=z.x*T, py=z.y*T, bob=Math.sin(z.t*8)*1, fl=z.flash>0;
   ctx.save(); ctx.globalAlpha=Math.max(0,z.fade);
   ctx.fillStyle='rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(px,py+9,7.5,3.8,0,0,6.283); ctx.fill();
-  const skin=fl?'#fff':'#c68a5a', cloth=fl?'#fff':'#7a4a2a', paint=fl?'#fff':'#b8281f';
+  const skin=fl?'#fff':(z.gr?'#5fbf4f':'#c68a5a'), cloth=fl?'#fff':(z.gr?'#2f6a2a':'#7a4a2a'), paint=fl?'#fff':(z.gr?'#d4ff5a':'#b8281f');
   ctx.strokeStyle=skin; ctx.lineWidth=3.2; ctx.lineCap='round';
   if(z.tk==='t'){
     ctx.beginPath(); ctx.moveTo(px-5,py-1+bob); ctx.lineTo(px-5+z.fx*6,py-1+bob+z.fy*6); ctx.stroke();
@@ -3118,22 +3165,24 @@ function fireDir(range){
   else { player.dy=uy>0?1:-1; player.dx=0; }
   return [ux,uy];
 }
+const BOWS={bow:{d:8,f:12,r:8,sp:11,cool:.5},ibow:{d:12,f:18,r:10,sp:13,cool:.45},gbow:{d:16,f:24,r:12,sp:15,cool:.4}};
 function shootBow(){
+  const B=BOWS[held()]||BOWS.bow;
   if(inv.arrow<1&&inv.farrow<1){ say('ลูกธนูหมด ทำได้ในปุ่มคราฟ (ไม้ 1 หิน 1 หญ้า 1 ได้ 10 ลูก)',2200); cool=.6; return; }
   const fire=inv.farrow>0;
   if(fire) inv.farrow--; else inv.arrow--;
-  cool=.5;
-  const d=fireDir(8);
-  arrows.push({x:player.x+d[0]*.5,y:player.y+d[1]*.5,vx:d[0]*11,vy:d[1]*11,life:8/11,dmg:fire?16:4,fire:fire,h:player.z});
+  cool=B.cool;
+  const d=fireDir(B.r);
+  arrows.push({x:player.x+d[0]*.5,y:player.y+d[1]*.5,vx:d[0]*B.sp,vy:d[1]*B.sp,life:B.r/B.sp,dmg:fire?B.f:B.d,fire:fire,h:player.z});
   updateHud();
 }
-function shootGun(){
+function shootGun(m){
   if(inv.bullet<1&&inv.ibullet<1){ say('กระสุนหมด ทำได้ในปุ่มคราฟ (หิน 1 ถ่านหิน 1 ได้ 5 นัด)',2400); cool=.6; return; }
   const iron=inv.ibullet>0;
   if(iron) inv.ibullet--; else inv.bullet--;
-  cool=.45;
-  const d=fireDir(9);
-  arrows.push({x:player.x+d[0]*.5,y:player.y+d[1]*.5,vx:d[0]*22,vy:d[1]*22,life:9/22,dmg:iron?18:10,gun:true,iron:iron,h:player.z});
+  cool=m?.12:.45;
+  const d=fireDir(m?10:9);
+  arrows.push({x:player.x+d[0]*.5,y:player.y+d[1]*.5,vx:d[0]*22,vy:d[1]*22,life:(m?10:9)/22,dmg:iron?18:10,gun:true,iron:iron,h:player.z});
   burst((player.x+d[0]*.6)*T,(player.y+d[1]*.6)*T,'#ffe27a',4);
   updateHud();
 }
@@ -3199,7 +3248,7 @@ function tickArrows(dt){
         if(z.fading) continue;
         if(Math.hypot(z.x-a.x,z.y-a.y)<.5){
           const ad=a.dmg||4;
-          if(a.fire) z.burn=3;
+          if(a.fire) z.burn=5;
           z.hp-=ad; z.flash=.15;
           burst(z.x*T,z.y*T,'#6fa86a',5); popup(z.x*T,z.y*T-14,'-'+ad);
           const nx=z.x+Math.sign(a.vx)*.3, ny=z.y+Math.sign(a.vy)*.3;
@@ -3211,7 +3260,7 @@ function tickArrows(dt){
       if(!gone){
         for(let j=animals.length-1;j>=0;j--){
           const an=animals[j];
-          if(Math.hypot(an.x-a.x,an.y-a.y)<.5){ if(a.fire) an.burn=3; hurtAnimal(an,a.dmg||4,Math.sign(a.vx),Math.sign(a.vy)); gone=true; break; }
+          if(Math.hypot(an.x-a.x,an.y-a.y)<.5){ if(a.fire) an.burn=5; hurtAnimal(an,a.dmg||4,Math.sign(a.vx),Math.sign(a.vy)); gone=true; break; }
         }
       }
     }
@@ -3265,6 +3314,14 @@ function drawWeapon(kind,tr){
   const st=tr>=2;
   ctx.lineJoin='round'; ctx.lineCap='round';
   const head=['#b07a3c','#aab0b6','#cfe3f3','#ffd84a'][tr-1], edge=['#6b4423','#6f757b','#4f7a9e','#a8801a'][tr-1];
+  if(kind==='m16'){
+    ctx.fillStyle='#262a2e'; ctx.fillRect(-1.8,-19,3.6,17);
+    ctx.fillStyle='#4a5058'; ctx.fillRect(-2.6,-12,5.2,9);
+    ctx.fillStyle='#16181b'; ctx.fillRect(2,-8,2,6);
+    ctx.fillStyle='#6b4423'; ctx.fillRect(-1.8,-3,3.6,8);
+    ctx.fillStyle='#16181b'; ctx.fillRect(-1,-20,2,2);
+    return;
+  }
   if(kind==='gun'){
     ctx.fillStyle='#3a3f45'; ctx.fillRect(-1.8,-15,3.6,13);
     ctx.fillStyle='#5a6168'; ctx.fillRect(-2.6,-9,5.2,7);
@@ -3286,7 +3343,7 @@ function drawWeapon(kind,tr){
     return;
   }
   if(kind==='bow'){
-    ctx.strokeStyle='#8a5a2b'; ctx.lineWidth=2.8;
+    ctx.strokeStyle=tr>=4?'#e0b020':(tr===3?'#9fb6cc':'#8a5a2b'); ctx.lineWidth=2.8;
     ctx.beginPath(); ctx.moveTo(-9,3); ctx.quadraticCurveTo(0,-15,9,3); ctx.stroke();
     ctx.strokeStyle='#e8e8e8'; ctx.lineWidth=1;
     ctx.beginPath(); ctx.moveTo(-9,3); ctx.lineTo(9,3); ctx.stroke();
@@ -3399,7 +3456,7 @@ function drawPlayer(t){
   }
   const fa=swd?Math.atan2((fdx+fdy)*HY,(fdx-fdy)*HX):Math.atan2(fdy,fdx);
   const lux=swd?Math.cos(fa):fdx, luy=swd?Math.sin(fa):fdy;
-  const bowMode=(held()==='bow'||held()==='gun'||held()==='rpg'||toolKind(held())==='spear');
+  const bowMode=(toolKind(held())==='bow'||held()==='m16'||held()==='gun'||held()==='rpg'||toolKind(held())==='spear');
   const spl=(toolKind(held())==='spear');
   const a=bowMode?fa:weaponAngle(p,fa);
   let lunge=0;
@@ -3755,7 +3812,7 @@ function bossAI(z,dt,d){
         zNav(z,dt,d);
         if(d>BOSS_RANGE) moveZombie(z,z.fx*z.speed,z.fy*z.speed,dt);
         z.bcd-=dt;
-        if(z.bcd<=0&&d>=BOSS_MELEE&&d<=BOSS_RANGE){ z.bst=1; z.bt=1; z.bdx=ux; z.bdy=uy; z.bfx=ux; z.bfy=uy; bossBeamMax(z); }
+        if(z.bcd<=0&&d>=BOSS_MELEE&&d<=BOSS_RANGE){ z.bst=1; z.bt=.5; z.bdx=ux; z.bdy=uy; z.bfx=ux; z.bfy=uy; bossBeamMax(z); }
       }
     } else if(z.sus>0){
       z.fx=ux; z.fy=uy;
@@ -3790,7 +3847,7 @@ function bossAI(z,dt,d){
     if(!z.bhit&&!dead){
       const ox=z.x+z.bdx*.8, oy=z.y+z.bdy*.8, qx=player.x-ox, qy=player.y-oy;
       const al=qx*z.bdx+qy*z.bdy, pp=Math.abs(-qx*z.bdy+qy*z.bdx);
-      if(al>=-.3&&al<=z.blen+.3&&pp<.6&&Math.abs((player.z||0)-(z.z||0))<2){
+      if(al>=-.3&&al<=z.blen+.3&&pp<1.1&&Math.abs((player.z||0)-(z.z||0))<2){
         z.bhit=true;
         const dm=BOSS_DMG*(1-armorRed());
         health-=dm; hurtT=.4; shake.t=.3; shake.i=-1;
@@ -3829,7 +3886,7 @@ function drawBoss(z){
   ctx.fillStyle=body; ctx.beginPath(); ctx.ellipse(hx,hy,6.5,5,0,0,6.283); ctx.fill();
   ctx.beginPath(); ctx.ellipse(hx+dir*5,hy+1.5,4,2.8,0,0,6.283); ctx.fill();
   ctx.fillStyle='#ffb020'; ctx.beginPath(); ctx.arc(hx+dir*1.5,hy-2,1.6,0,6.283); ctx.fill();
-  if(z.bst===1){ const k=1-z.bt; ctx.globalAlpha=.4+.6*k; ctx.fillStyle='#aff'; ctx.beginPath(); ctx.arc(hx+dir*8,hy+1.5,2+k*5,0,6.283); ctx.fill(); ctx.globalAlpha=1; }
+  if(z.bst===1){ const k=1-z.bt/.5; ctx.globalAlpha=.4+.6*k; ctx.fillStyle='#aff'; ctx.beginPath(); ctx.arc(hx+dir*8,hy+1.5,2+k*5,0,6.283); ctx.fill(); ctx.globalAlpha=1; }
   else if(z.bst===2){ ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(hx+dir*8,hy+1.5,6,0,6.283); ctx.fill(); }
   ctx.restore();
   drawAlert(z,px,py-68);
@@ -3844,15 +3901,15 @@ function drawBossBeams(){
     const ox=(z.x+z.bdx*.8)*T, oy=(z.y+z.bdy*.8)*T;
     ctx.lineCap='round';
     if(z.bst===1){
-      const k=1-z.bt, L=z.bmax*T;
-      ctx.globalAlpha=.25+.4*k+.15*Math.sin(z.t*30); ctx.strokeStyle='#ff3a2a'; ctx.lineWidth=3; ctx.setLineDash([10,8]);
+      const k=1-z.bt/.5, L=z.bmax*T;
+      ctx.globalAlpha=.25+.4*k+.15*Math.sin(z.t*30); ctx.strokeStyle='#ff3a2a'; ctx.lineWidth=6; ctx.setLineDash([10,8]);
       ctx.beginPath(); ctx.moveTo(ox,oy); ctx.lineTo(ox+z.bdx*L,oy+z.bdy*L); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha=1;
     } else {
       const L=z.blen*T, fade=Math.min(1,z.bt*4+.3), wob=1+Math.sin(z.t*60)*.12;
-      ctx.globalAlpha=.35*fade; ctx.strokeStyle='#7fe8ff'; ctx.lineWidth=T*1.15*wob;
+      ctx.globalAlpha=.35*fade; ctx.strokeStyle='#7fe8ff'; ctx.lineWidth=T*2.3*wob;
       ctx.beginPath(); ctx.moveTo(ox,oy); ctx.lineTo(ox+z.bdx*L,oy+z.bdy*L); ctx.stroke();
-      ctx.globalAlpha=.8*fade; ctx.strokeStyle='#bff6ff'; ctx.lineWidth=T*.6*wob; ctx.stroke();
-      ctx.globalAlpha=fade; ctx.strokeStyle='#fff'; ctx.lineWidth=T*.22; ctx.stroke(); ctx.globalAlpha=1;
+      ctx.globalAlpha=.8*fade; ctx.strokeStyle='#bff6ff'; ctx.lineWidth=T*1.2*wob; ctx.stroke();
+      ctx.globalAlpha=fade; ctx.strokeStyle='#fff'; ctx.lineWidth=T*.44; ctx.stroke(); ctx.globalAlpha=1;
     }
   }
 }
@@ -3865,7 +3922,7 @@ function scCount(){ let n=0; for(const z of zombies) if(z.sc) n++; return n; }
 function mkSc(kind,x,y){
   const k=Math.min(dayNum,4)-1, hpz=Math.round((10+3*k)*1.4);
   const boom=kind==='b', skel=kind==='s', big=kind==='g';
-  const hb=skel?8:big?112:(boom?Math.max(4,Math.round(hpz*.6)):hpz);
+  const hb=Math.max(1,Math.round((skel?8:big?112:(boom?Math.max(4,Math.round(hpz*.6)):hpz))*dayMul()));
   return {x:x,y:y,hp:hb,maxhp:hb,speed:big?1.5:2.5*(boom?1.1:1),big:big,skel:skel,aoeT:0,burn:0,slamT:0,
     cd:.3,t:Math.random()*10,flash:0,fx:0,fy:1,fade:1,fading:false,side:Math.random()<.5?1:-1,stuck:0,boom:boom,fuse:-1,
     sc:true,kind:kind,hx:x,hy:y,aw:false,wt:0,wdx:0,wdy:0,wsp:0,lhp:hb};
@@ -4062,9 +4119,9 @@ function saveScatter(){
 const HM_HP=200, HM_SP=4.5, HM_DMG=8;
 let hmHome=null, hmRespawn=-1;
 function hmAlive(){ for(const z of zombies) if(z.hm) return z; return null; }
-function mkHm(x,y,hp){
+function mkHm(x,y,hp,mx){
   const a=Math.random()*6.283;
-  return {x:x,y:y,z:0,hp:hp,maxhp:HM_HP,speed:HM_SP,big:false,skel:false,boom:false,fuse:-1,hm:true,aoeT:0,burn:0,slamT:0,
+  return {x:x,y:y,z:0,hp:hp,maxhp:(mx||HM_HP),speed:HM_SP,big:false,skel:false,boom:false,fuse:-1,hm:true,aoeT:0,burn:0,slamT:0,
     cd:0,t:Math.random()*10,flash:0,fx:Math.cos(a),fy:Math.sin(a),fade:1,fading:false,side:1,stuck:0,
     aw:false,hst:0,ht:0,hcd:0,hx:x,hy:y,wt:0,wdx:0,wdy:0,wsp:0,lhp:hp,hx0:x,hy0:y};
 }
@@ -4083,7 +4140,7 @@ function placeHm(){
     }
   }
   if(!best){ hmHome=null; return; }
-  hmHome=best; zombies.push(mkHm(best[0],best[1],HM_HP));
+  hmHome=best; { const hh=Math.round(HM_HP*dayMul()); zombies.push(mkHm(best[0],best[1],hh,hh)); }
 }
 function hmKilled(z){
   burst(z.x*T,z.y*T,'#8a4fd0',24);
