@@ -754,6 +754,7 @@ function resetStats(){
   drawBars();
 }
 function die(){
+  if(swapPeer){ dead=true; return; }
   if(dead) return;
   dead=true; closePanel(); attackHeld=false;
   stick.id=null; stick.dx=stick.dy=0; stick.kx=stick.ky=0;
@@ -1860,6 +1861,7 @@ function sinkClip(o,isP,px,py,jl){
 }
 function drawEntIso(e,t){
   const k=e[1];
+  if(k===4){ drawRemote(e[2],t); return; }
   if(k===2){
     const zd=player.zd||0, jl=player.jl||0;
     isoBill(player.x,player.y,zd*LH+jl*LH+FOOT*KS);
@@ -2347,11 +2349,12 @@ function tickAnimals(dt){
   }
 }
 function killAnimal(a){
+  if(mp.gst){ if(a.id) gKA.push(a.id); const k0=animals.indexOf(a); if(k0>=0) animals.splice(k0,1); burst(a.x*T,a.y*T,'#c0392b',8); return; }
   burst(a.x*T,a.y*T,a.type==='cow'?'#e8e0d0':'#f0a0a8',12);
   let txt=[];
   if(Math.random()<.7){ addDrop('meat',1,a.x,a.y); txt.push('+1 เนื้อดิบ'); }
   if(Math.random()<.5){ addDrop('leather',1,a.x,a.y); txt.push('+1 หนัง'); }
-  if(!txt.length) popup(a.x*T,a.y*T-14,'ไม่ได้อะไร');
+  if(!txt.length&&!dropTo) popup(a.x*T,a.y*T-14,'ไม่ได้อะไร');
   const k=animals.indexOf(a); if(k>=0) animals.splice(k,1);
   updateHud();
 }
@@ -2418,7 +2421,7 @@ function darkness(){
 }
 function startNight(){
   nightLeft=0; startScNight(); placeHm(); if(dayNum%5===0) startWave();
-  say('🌙 กลางคืนมาแล้ว ซอมบี้และอัศวินไร้หัวออกมาแล้ว ระวัง',3200);
+  sayAll('🌙 กลางคืนมาแล้ว ซอมบี้และอัศวินไร้หัวออกมาแล้ว ระวัง',3200);
 }
 function dawnFade(){
   znActive=false;
@@ -2426,7 +2429,7 @@ function dawnFade(){
 }
 function endNight(){
   nightLeft=0; bossDayPassed(); hmDayPassed(); topUpSlimes(15);
-  say('☀️ เช้าแล้ว วันที่ '+dayNum,2500);
+  sayAll('☀️ เช้าแล้ว วันที่ '+dayNum,2500);
 }
 function lit(x,y){
   const x0=Math.floor(x-LIGHT_R), x1=Math.floor(x+LIGHT_R), y0=Math.floor(y-LIGHT_R), y1=Math.floor(y+LIGHT_R);
@@ -2450,24 +2453,29 @@ function startWave(){
   const n=waveSize(); let got=0;
   for(let q=0;q<n;q++){
     const r0=Math.random(), kind=r0<.1?'g':(r0<.3?'b':(r0<.45?'s':'n'));
-    for(let tr=0;tr<60;tr++){
-      const a=Math.random()*6.283, r=22+Math.random()*6;
-      const x=player.x+Math.cos(a)*r, y=player.y+Math.sin(a)*r;
-      if(x<2||y<2||x>W-2||y>H-2) continue;
-      if(!boxFree(x,y)) continue;
-      const zs0=zSurf(x,y);
-      if(!(zs0===zs0&&zs0<=1.05)) continue;
-      const z=mkWv(kind,x,y); z.z=zs0; zombies.push(z); got++; break;
-    }
+    const L=mpPlayers(), pq=L.length?L[q%L.length]:{x:player.x,y:player.y,z:player.z||0,peer:null};
+    const okw=withPos(pq,function(){
+      for(let tr=0;tr<60;tr++){
+        const a=Math.random()*6.283, r=22+Math.random()*6;
+        const x=player.x+Math.cos(a)*r, y=player.y+Math.sin(a)*r;
+        if(x<2||y<2||x>W-2||y>H-2) continue;
+        if(!boxFree(x,y)) continue;
+        const zs0=zSurf(x,y);
+        if(!(zs0===zs0&&zs0<=1.05)) continue;
+        const z=mkWv(kind,x,y); z.z=zs0; zombies.push(z); return true;
+      }
+      return false;
+    });
+    if(okw) got++;
   }
-  say('⚠️ คลื่นสัตว์ประหลาด '+got+' ตัว กำลังมุ่งหน้ามาหาคุณ!',5000);
+  sayAll('⚠️ คลื่นสัตว์ประหลาด '+got+' ตัว กำลังมุ่งหน้ามาหาคุณ!',5000);
   return got;
 }
 function spawnZombie(big){
   let nz=0; for(const q of zombies) if(!q.tribe&&!q.sl&&!q.wv) nz++;
-  if(nz>=60) return;
+  if(nz>=60*Math.max(1,mpPlayers().length)) return;
   for(let n=0;n<25;n++){
-    const a=Math.random()*6.283, r=10+Math.random()*3;
+    const a=Math.random()*6.283, r=4+Math.random()*9;
     const x=player.x+Math.cos(a)*r, y=player.y+Math.sin(a)*r;
     if(boxFree(x,y)&&!lit(x,y)){
       const k=Math.min(dayNum,4)-1, hpz=Math.round((10+3*k)*1.4);
@@ -2665,16 +2673,17 @@ let tribeAcc=0;
 function tickTribes(dt){
   tribeAcc+=dt; if(tribeAcc<.5) return;
   const st=tribeAcc; tribeAcc=0;
+  for(const z of zombies) if(z.pil!==undefined&&!z.fading&&obj[z.pil]!==29){ z.fading=true; z.fade=1; }
   for(const k in chests){
     const c=chests[k], i=+k; if(obj[i]!==29) continue;
-    const dp=Math.hypot(i%W+.5-player.x,Math.floor(i/W)+.5-player.y);
-    if(!c.spawned){ if(dp<24) spawnTribe(c,i); continue; }
+    const dp=pdist(i%W+.5,Math.floor(i/W)+.5);
+    if(!c.spawned){ if(dp<24) withPos(nearP(i%W+.5,Math.floor(i/W)+.5),function(){ spawnTribe(c,i); }); continue; }
     if(!c.rq||!c.rq.length||dp>=40) continue;
     for(let q=c.rq.length-1;q>=0;q--){
       const e=c.rq[q]; e.t-=st;
       if(e.t>0) continue;
       if(pilGuards(i)>=PIL_MAX){ c.rq.splice(q,1); continue; }
-      if(spawnGuard(i,e.k,10)) c.rq.splice(q,1); else e.t=3;
+      if(withPos(nearP(i%W+.5,Math.floor(i/W)+.5),function(){ return spawnGuard(i,e.k,10); })) c.rq.splice(q,1); else e.t=3;
     }
   }
 }
@@ -2777,6 +2786,7 @@ function zombieDrop(z){
   if(parts.length) updateHud();
 }
 function zKill(z){
+  if(mp.gst){ if(z.id) gKZ.push(z.id); const k0=zombies.indexOf(z); if(k0>=0) zombies.splice(k0,1); burst(z.x*T,z.y*T,'#3a6a3a',10); return; }
   const k=zombies.indexOf(z); if(k>=0) zombies.splice(k,1);
   if(z.boss){ bossKilled(z); return; }
   if(z.hm){ hmKilled(z); return; }
@@ -2857,27 +2867,48 @@ function tickEArrows(dt){
       }
     }
     a.life-=dt;
-    if(gone||a.life<=0) earrows.splice(i,1);
+    if(gone||a.life<=0){ if(mp.gst&&a.id) mp.hitE.set(a.id,mpNow()+2); earrows.splice(i,1); }
   }
 }
 function tickWorld(dt){
-  tickTribes(dt);
-  for(let k=booms.length-1;k>=0;k--){ booms[k].t+=dt; if(booms[k].t>.45) booms.splice(k,1); }
-  if(hurtT>0) hurtT-=dt;
-  if(dead) return;
-  const prev=clock;
-  clock+=dt;
-  if(prev<nightAt()&&clock>=nightAt()) startNight();
-  if(prev<nightAt()+168&&clock>=nightAt()+168) dawnFade();
-  { const cl=cycleLen(); if(clock>=cl){ clock-=cl; dayNum++; endNight(); } }
-  updateDayText();
-  if(nightLeft>0){
-    spawnT-=dt;
-    while(spawnT<=0&&nightLeft>0){ spawnZombie(); nightLeft--; spawnT+=spawnGap; }
+  tickWorld0(dt);
+  if(mp.role==='host'&&mp.peers.length){
+    for(const p of mp.peers.slice()){
+      if(!p.ready||p.dead) continue;
+      zPassPeer=p;
+      try{ withPeer(p,function(){ tickWorld0(dt); }); } finally{ zPassPeer=null; }
+    }
   }
-  navBudget=2; tickScZones(dt);
+}
+function spawnZombieMP(){
+  const L=mpPlayers();
+  if(!L.length){ spawnZombie(); return; }
+  const q=L[mp.rr++%L.length];
+  withPos(q,function(){ spawnZombie(); });
+}
+function tickWorld0(dt){
+  const zp=zPassPeer;
+  if(!zp){
+    tickTribes(dt);
+    for(let k=booms.length-1;k>=0;k--){ booms[k].t+=dt; if(booms[k].t>.45) booms.splice(k,1); }
+    if(hurtT>0) hurtT-=dt;
+    if(dead&&!peersAlive()) return;
+    const prev=clock;
+    clock+=dt;
+    if(prev<nightAt()&&clock>=nightAt()) startNight();
+    if(prev<nightAt()+168&&clock>=nightAt()+168) dawnFade();
+    { const cl=cycleLen(); if(clock>=cl){ clock-=cl; dayNum++; endNight(); } }
+    updateDayText();
+    if(nightLeft>0){
+      spawnT-=dt;
+      while(spawnT<=0&&nightLeft>0){ spawnZombieMP(); nightLeft--; spawnT+=spawnGap; }
+    }
+    assignTargets();
+    navBudget=2; tickScZones(dt);
+  }
   for(let i=zombies.length-1;i>=0;i--){
     const z=zombies[i];
+    if(zp?z.tg!==zp:z.tg) continue;
     z.t+=dt;
     if(z.flash>0) z.flash-=dt;
     { const zs=zSurf(z.x,z.y,z.big); if(zs===zs) z.z=zs; if(z._pz!==undefined&&Math.abs((z.z||0)-z._pz)>=.45&&!z.fading) z.hopT=.3; z._pz=z.z||0; if(z.hopT>0) z.hopT-=dt; z.zd=(z.zd||0)+((z.z||0)-(z.zd||0))*Math.min(1,dt*14); }
@@ -2940,7 +2971,7 @@ function tickWorld(dt){
       }
     } else if(z.cd<.3) z.cd+=dt;
   }
-  for(let i=0;i<zombies.length;i++){
+  for(let i=0;i<(zp?0:zombies.length);i++){
     for(let j=i+1;j<zombies.length;j++){
       const a=zombies[i], b=zombies[j];
       const ex=b.x-a.x, ey=b.y-a.y, dd=Math.hypot(ex,ey);
@@ -3418,6 +3449,7 @@ function drawWeapon(kind,tr){
 }
 function drawPlayer(t){
   const px=player.x*T, py=player.y*T;
+  if(mp.tag){ ctx.save(); ctx.font='bold 11px sans-serif'; ctx.textAlign='center'; ctx.lineWidth=3; ctx.strokeStyle='rgba(0,0,0,.7)'; ctx.fillStyle='#fff'; ctx.strokeText(mp.tag,px,py-26); ctx.fillText(mp.tag,px,py-26); ctx.restore(); }
   const bob=Math.sin(player.step*10)*1.5;
   const p=player.swing>0?1-player.swing/player.swDur:-1;
   const swd=(toolKind(held())==='sword');
@@ -3618,17 +3650,20 @@ function frame0(now){
   tickStats(dt);
   tickDrops(dt);
   saveT+=dt; if(saveT>=30){ saveT=0; if(!holdGame&&!setOpen&&!editMode) saveGame(false); }
-  tickWorld(dt);
+  if(mp.gst) tickGuest(dt); else tickWorld(dt);
   tickArrows(dt);
   tickEArrows(dt);
-  tickAnimals(dt);
-  tickTnt(dt);
-  tickMines(dt);
-  tickRegrow(dt);
-  tickWater(dt);
-  tickFurnaces(dt);
-  tickRegen(dt);
-  tickSprouts(dt);
+  if(!mp.gst){
+    tickAnimals(dt);
+    tickTnt(dt);
+    tickMines(dt);
+    tickRegrow(dt);
+    tickWater(dt);
+    tickFurnaces(dt);
+    tickRegen(dt);
+    tickSprouts(dt);
+  }
+  mpTick(dt);
   if(player.swing>0){
     player.swing-=dt;
     if(player.hitPending&&(1-player.swing/player.swDur)>=.40){ player.hitPending=false; resolveHit(); }
@@ -3683,6 +3718,7 @@ function frame0(now){
   for(const a of animals) ents.push([Math.floor(a.x)+Math.floor(a.y),1,a]);
   for(const d of drops) ents.push([Math.floor(d.x)+Math.floor(d.y),3,d]);
   ents.push([Math.floor(player.x)+Math.floor(player.y),2,null]);
+  for(const v of mp.vis.values()) if(!v.dead) ents.push([Math.floor(v.x)+Math.floor(v.y),4,v]);
   ents.sort((p,q)=>p[0]-q[0]);
   let ei=0;
   const pS=Math.floor(player.x)+Math.floor(player.y), pD=Math.floor(player.x)-Math.floor(player.y);
@@ -3957,9 +3993,15 @@ function tickScZones(dt){
   for(let i=0;i<znCool.length;i++) if(znCool[i]>0) znCool[i]-=.5;
   for(let i=zombies.length-1;i>=0;i--){
     const z=zombies[i];
-    if(z.sc&&!z.fading&&z.fuse<0&&Math.hypot(z.x-player.x,z.y-player.y)>45){ if(z.zn!==undefined) znLeft[z.zn]++; zombies.splice(i,1); }
+    if(z.sc&&!z.fading&&z.fuse<0&&pdist(z.x,z.y)>45){ if(z.zn!==undefined) znLeft[z.zn]++; zombies.splice(i,1); }
   }
-  let n=scCount(); if(n>=SC_CAP||dead) return;
+  const L=mpPlayers(); if(!L.length) return;
+  const cap=SC_CAP*L.length;
+  let n=scCount();
+  for(const q of L){ if(n>=cap) break; n=withPos(q,function(){ return scGen(n,cap); }); }
+}
+function scGen(n,cap){
+  if(n>=cap) return n;
   const cand=[];
   for(let zi=0;zi<ZN*ZN;zi++){
     if(znLeft[zi]<=0||znCool[zi]>0) continue;
@@ -3971,12 +4013,13 @@ function tickScZones(dt){
   let made=0;
   for(const c of cand){
     const zi=c[1];
-    while(znLeft[zi]>0&&n<SC_CAP&&made<4){
-      const sp=scFindSpot(zi,25,2); if(!sp){ znCool[zi]=3; break; }
+    while(znLeft[zi]>0&&n<cap&&made<4){
+      const sp=scFindSpot(zi,5,2); if(!sp){ znCool[zi]=3; break; }
       const z=mkSc(scPickKind(),sp[0],sp[1]); z.zn=zi; zombies.push(z); znLeft[zi]--; n++; made++;
     }
-    if(n>=SC_CAP||made>=4) break;
+    if(n>=cap||made>=4) break;
   }
+  return n;
 }
 function scAware(z,d){
   if(z.hp<z.lhp) z.aw=true;
@@ -4257,6 +4300,7 @@ function dropSpot(x,y){
 }
 function addDrop(id,n,x,y,delay){
   n=Math.round(n); if(!(n>0)||!id) return;
+  if(dropTo){ try{ dropTo.send({t:'drop',id:id,n:n,x:+x.toFixed(2),y:+y.toFixed(2)}); }catch(_){} return; }
   const sp=dropSpot(x,y); x=sp[0]; y=sp[1];
   for(const d of drops) if(d.id===id&&d.t<280&&Math.hypot(d.x-x,d.y-y)<.9){ d.n+=n; d.t=0; return; }
   if(drops.length>=300) drops.shift();
@@ -4371,6 +4415,7 @@ function ask(title,txt,btns){
   askEl.style.display='flex';
 }
 function confirmNew(){
+  if(mp.gst){ say('ออกจากห้องเพื่อนก่อน แล้วค่อยสร้างโลกใหม่',2600); return; }
   ask('สร้างโลกใหม่?','โลกนี้และเซฟเดิมจะถูกลบ',[
     {t:'ยืนยัน สร้างใหม่',fn:function(){ try{ localStorage.removeItem(SAVE_KEY); }catch(_){} gen(); say('สร้างโลกใหม่แล้ว',1500); }},
     {t:'ยกเลิก',gr:1}
@@ -4408,6 +4453,7 @@ function buildSave(){
     boss:(function(){ const b=bossAlive(); return {home:bossHome,respawn:bossRespawn,alive:!!b,x:b?b.x:0,y:b?b.y:0,hp:b?b.hp:0}; })()};
 }
 function saveGame(manual){
+  if(mp.gst) return mpGuestSave(manual);
   try{
     localStorage.setItem(SAVE_KEY,JSON.stringify(buildSave()));
     if(manual) say('บันทึกแล้ว',1500);
@@ -4461,18 +4507,25 @@ function saveInfo(sv){
   return 'วันที่ '+(sv.dayNum||1)+(d?' · บันทึกเมื่อ '+d:'');
 }
 
-/* ---------- เล่นกับเพื่อน (ซิงค์เฉพาะตัวโลก) ---------- */
-const MP_PREFIX='jksurv51-', MP_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MP_BAK='survSaveBackup';
-const mp={peer:null,conn:null,code:'',role:'',status:'',loading:false,open:false,tmo:0};
+/* ---------- เล่นกับเพื่อน (หัวห้อง: ห้องเดียว โลกเดียว) ---------- */
+const MP_PREFIX='jksurv53-', MP_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MP_MAXG=3;
+const mp={peer:null,conn:null,peers:[],code:'',role:'',status:'',loading:false,open:false,tmo:0,gst:false,myId:0,own:null,
+  vis:new Map(),zmap:new Map(),amap:new Map(),hitE:new Map(),tS:0,tD:0,tP:0,idc:0,tag:null,rr:0};
 const mpp=document.getElementById('mpp'), mbox=document.getElementById('mbox');
+let swapPeer=null, zPassPeer=null, dropTo=null;
+const gKZ=[], gKA=[], gBZ=[], gBA=[];
+const OBJ={chests:chests,furnaces:furnaces,tnts:tnts,mines:mines,sprouts:sprouts,planted:planted};
+const MP_CATS=Object.keys(OBJ);
+let mpBase=null, mpOBase=null;
+const mpNow=function(){ return performance.now()/1000; };
 function mpCode(){ let c=''; for(let i=0;i<4;i++) c+=MP_CHARS[Math.floor(Math.random()*MP_CHARS.length)]; return c; }
 function mpSetStatus(t){ mp.status=t; const e=document.getElementById('mstat'); if(e) e.textContent=t; }
 function mpErr(e){
   const t=e&&e.type||'';
-  if(t==='peer-unavailable') return 'ไม่พบห้องรหัสนี้ เช็กรหัสอีกครั้ง และให้เพื่อนสร้างห้องค้างไว้';
+  if(t==='peer-unavailable') return 'ไม่พบห้องรหัสนี้ เช็กรหัสอีกครั้ง และให้หัวห้องสร้างห้องค้างไว้';
   if(t==='network'||t==='server-error'||t==='socket-error'||t==='socket-closed') return 'ติดต่อเซิร์ฟเวอร์จับคู่ไม่ได้ เช็กอินเทอร์เน็ต';
   if(t==='webrtc') return 'เครือข่ายนี้เชื่อมตรงถึงเพื่อนไม่ได้ ลองเปลี่ยนเป็นไวไฟเดียวกัน';
-  return String(t||e||'ไม่ทราบสาเหตุ');
+  return String(t||(e&&e.message)||e||'ไม่ทราบสาเหตุ');
 }
 function mpLoadLib(cb){
   if(typeof window.Peer==='function'){ cb(true); return; }
@@ -4488,110 +4541,380 @@ function mpLoadLib(cb){
     document.head.appendChild(sc);
   })();
 }
-function mpCleanup(){
-  clearTimeout(mp.tmo);
-  try{ if(mp.conn) mp.conn.close(); }catch(_){}
-  try{ if(mp.peer) mp.peer.destroy(); }catch(_){}
-  mp.conn=null; mp.peer=null; mp.open=false; mp.code=''; mp.role='';
+/* ---- รายชื่อผู้เล่นในห้อง (ฝั่งหัวห้อง) ---- */
+function mpPlayers(){
+  const L=[]; if(!dead) L.push({x:player.x,y:player.y,z:player.z||0,peer:null});
+  if(mp.role==='host') for(const p of mp.peers) if(p.ready&&!p.dead) L.push({x:p.x,y:p.y,z:p.z||0,peer:p});
+  return L;
 }
-function mpSend(o){ try{ if(mp.conn&&mp.conn.open){ mp.conn.send(o); return true; } }catch(e){ mpSetStatus('ส่งข้อมูลไม่ได้: '+mpErr(e)); } return false; }
-function mpAhead(a,b){ return a.day>b.day||(a.day===b.day&&a.clock>b.clock+1); }
+function peersAlive(){ if(mp.role!=='host') return false; for(const p of mp.peers) if(p.ready&&!p.dead) return true; return false; }
+function pdist(x,y){ let m=1e9; for(const q of mpPlayers()) m=Math.min(m,Math.hypot(q.x-x,q.y-y)); return m===1e9?Math.hypot(player.x-x,player.y-y):m; }
+function nearP(x,y){ let b=null,bd=1e18; for(const q of mpPlayers()){ const d=(q.x-x)*(q.x-x)+(q.y-y)*(q.y-y); if(d<bd){ bd=d; b=q; } } return b||{x:player.x,y:player.y,z:player.z||0,peer:null}; }
+function withPos(q,fn){
+  if(!q||!q.peer) return fn();
+  const sx=player.x, sy=player.y, sz=player.z;
+  player.x=q.x; player.y=q.y; player.z=q.z;
+  try{ return fn(); } finally{ player.x=sx; player.y=sy; player.z=sz; }
+}
+function withPeer(p,fn){
+  const sv={x:player.x,y:player.y,z:player.z,zd:player.zd,dx:player.dx,dy:player.dy,kb:player.kb,hop:player.hop,jl:player.jl,kbcd:player.kbcd,
+    health:health,dead:dead,hurtT:hurtT,st:shake.t,si:shake.i,wear:Object.assign({},wear)};
+  player.x=p.x; player.y=p.y; player.z=p.z||0; player.zd=p.zd||0; player.dx=p.dx; player.dy=p.dy; player.kb=null; player.hop=null; player.jl=0; player.kbcd=p.kbcd||0;
+  health=p.health; dead=!!p.dead; Object.assign(wear,p.wear||{});
+  swapPeer=p; const hb=health;
+  try{ fn(); }
+  finally{
+    swapPeer=null;
+    const dmg=Math.max(0,hb-health);
+    p.health=health; p.dead=dead; p.kbcd=player.kbcd||0;
+    if(dmg>.001||player.kb){ p.hurtQ=(p.hurtQ||0)+dmg; if(player.kb) p.kbQ={ux:player.kb.ux,uy:player.kb.uy,left:player.kb.left}; }
+    player.x=sv.x; player.y=sv.y; player.z=sv.z; player.zd=sv.zd; player.dx=sv.dx; player.dy=sv.dy; player.kb=sv.kb; player.hop=sv.hop; player.jl=sv.jl; player.kbcd=sv.kbcd;
+    health=sv.health; dead=sv.dead; hurtT=sv.hurtT; shake.t=sv.st; shake.i=sv.si; Object.assign(wear,sv.wear);
+  }
+}
+function assignTargets(){
+  if(mp.role!=='host'||!mp.peers.length){ for(const z of zombies) z.tg=null; return; }
+  const L=mpPlayers();
+  for(const z of zombies){
+    let best=null, bd=1e18;
+    for(const q of L){ const d=(q.x-z.x)*(q.x-z.x)+(q.y-z.y)*(q.y-z.y); if(d<bd){ bd=d; best=q.peer; } }
+    z.tg=best;
+  }
+}
+function sayAll(t,ms){ say(t,ms); mpBcast({t:'say',x:t,ms:ms}); }
+function mpBcast(o,except){ if(mp.role!=='host') return; for(const p of mp.peers){ if(p.welcomed&&p!==except){ try{ p.conn.send(o); }catch(_){} } } }
+/* ---- ซิงค์บล็อก (ส่งเฉพาะช่องที่เปลี่ยน) ---- */
+function mpTileArrs(){ const A=saveArrays(); A.scaf=scaf; return A; }
+function mpSnapBase(){ const A=mpTileArrs(); mpBase={}; for(const k in A) mpBase[k]=A[k].slice(); }
+function mpDiffTiles(){
+  if(!mpBase) return null;
+  const A=mpTileArrs(); let out=null;
+  for(const k in A){
+    const a=A[k], b=mpBase[k]; let arr=null;
+    for(let i=0;i<a.length;i++){ if(a[i]!==b[i]){ if(!arr) arr=[]; arr.push(i,a[i]); b[i]=a[i]; } }
+    if(arr){ if(!out) out={}; out[k]=arr; }
+  }
+  return out;
+}
+function mpApplyTiles(c){
+  const A=mpTileArrs();
+  for(const k in c){ const a=A[k], b=mpBase[k]; if(!a||!b) continue; const arr=c[k]; for(let j=0;j+1<arr.length;j+=2){ const i=arr[j]; if(i>=0&&i<a.length){ a[i]=arr[j+1]; b[i]=arr[j+1]; } } }
+}
+function mpSnapOBase(){ mpOBase={}; for(const c of MP_CATS){ mpOBase[c]={}; const o=OBJ[c]; for(const k in o) mpOBase[c][k]=JSON.stringify(o[k]); } }
+function mpDiffObjs(){
+  if(!mpOBase) return null;
+  let out=null;
+  for(const c of MP_CATS){
+    const o=OBJ[c], b=mpOBase[c];
+    for(const k in o){ const s=JSON.stringify(o[k]); if(b[k]!==s){ if(!out) out={}; if(!out[c]) out[c]={}; out[c][k]=s; b[k]=s; } }
+    for(const k in b){ if(!(k in o)){ if(!out) out={}; if(!out[c]) out[c]={}; out[c][k]=null; delete b[k]; } }
+  }
+  return out;
+}
+function mpApplyObjs(m){
+  for(const c in m){ const o=OBJ[c], b=mpOBase[c]; if(!o||!b) continue;
+    for(const k in m[c]){ const s=m[c][k]; if(s===null){ delete o[k]; delete b[k]; } else { o[k]=JSON.parse(s); b[k]=s; } } }
+}
+/* ---- ข้อมูลผู้เล่น / ศัตรู ---- */
+const ZDYN=['x','y','z','hp','fx','fy','fade','flash','fuse','burn','bst','blen','bt','hst','ht','bs','aw','aware','sus','alT','agg','fading'];
+const ZBOOL={aw:1,aware:1,agg:1,fading:1};
+const ADYN=['x','y','hp','flash','flee','face','vx','vy'];
+const NOBOOL={};
+function rd2(v){ return typeof v==='boolean'?(v?1:0):(typeof v==='number'?Math.round(v*100)/100:null); }
+function mpFull(o){ const r={}; for(const k in o){ const v=o[k], t=typeof v; if(t==='number') r[k]=Math.round(v*100)/100; else if(t==='string'||t==='boolean') r[k]=v; } return r; }
+function mpDyn(o,keys){ const a=[o.id]; for(const k of keys){ const v=o[k]; a.push(v===undefined?null:rd2(v)); } return a; }
+function mpEntSync(list,known,px,py,keys){
+  const n=[],u=[],r=[], seen=new Set();
+  for(const o of list){
+    if(!o.id) o.id=++mp.idc;
+    const d=Math.hypot(o.x-px,o.y-py);
+    if(known.has(o.id)){ if(d<=46){ seen.add(o.id); u.push(mpDyn(o,keys)); } }
+    else if(d<=40){ known.add(o.id); seen.add(o.id); n.push(mpFull(o)); }
+  }
+  for(const id of Array.from(known)) if(!seen.has(id)){ known.delete(id); r.push(id); }
+  return {n:n,u:u,r:r};
+}
+function mpEntApply(arr,map,d,keys,bools){
+  for(const r of d.r){ const o=map.get(r); if(o){ const k=arr.indexOf(o); if(k>=0) arr.splice(k,1); map.delete(r); } }
+  for(const o of d.n){ o.nx=o.x; o.ny=o.y; o.zd=o.z||0; o.sh=o.hp; o.hh=o.hp; o.t=Math.random()*10; arr.push(o); map.set(o.id,o); }
+  const now=mpNow();
+  for(const u of d.u){
+    const o=map.get(u[0]); if(!o) continue;
+    for(let i=0;i<keys.length;i++){
+      const v=u[i+1]; if(v===null||v===undefined) continue; const k=keys[i];
+      if(k==='x') o.nx=v; else if(k==='y') o.ny=v;
+      else if(k==='hp'){ if(o.pd>0&&(v<o.ph-1e-6||now>o.pdT)) o.pd=0; o.hh=v; o.hp=v-(o.pd||0); o.sh=o.hp; }
+      else if(k==='burn'){ o.burn=v; if(v<=0) o.bq=false; }
+      else o[k]=bools[k]?!!v:v;
+    }
+  }
+}
+function mpMyState(){
+  return {x:+player.x.toFixed(2),y:+player.y.toFixed(2),z:+(player.z||0).toFixed(2),zd:+(player.zd||0).toFixed(2),dx:player.dx,dy:player.dy,face:player.face,step:+player.step.toFixed(2),
+    sw:player.swing>0?+(1-player.swing/player.swDur).toFixed(2):-1,sdx:player.sdx,sdy:player.sdy,sfx:player.sfx||0,sfy:player.sfy||0,jl:+(player.jl||0).toFixed(2),
+    held:held()||null,wear:{hat:wear.hat,shirt:wear.shirt,pants:wear.pants,boots:wear.boots},dead:dead};
+}
+function mpPeerState(p){ return {id:p.id,name:p.name,x:p.x,y:p.y,z:p.z,zd:p.zd,dx:p.dx,dy:p.dy,face:p.face,step:p.step,sw:p.sw,sdx:p.sdx,sdy:p.sdy,sfx:p.sfx,sfy:p.sfy,jl:p.jl,held:p.held,wear:p.wear,dead:p.dead}; }
+function mpVisSet(st){
+  let v=mp.vis.get(st.id);
+  if(!v){ v=Object.assign({},st); v.tx=st.x; v.ty=st.y; mp.vis.set(st.id,v); }
+  else { const x=v.x, y=v.y; Object.assign(v,st); v.tx=st.x; v.ty=st.y; v.x=x; v.y=y; }
+}
+function mpVisTick(dt){
+  for(const v of mp.vis.values()){
+    const k=Math.min(1,dt*12);
+    v.x+=(v.tx-v.x)*k; v.y+=(v.ty-v.y)*k;
+    if(Math.hypot(v.tx-v.x,v.ty-v.y)>6){ v.x=v.tx; v.y=v.ty; }
+  }
+}
+function drawRemote(v,t){
+  const keep={x:player.x,y:player.y,z:player.z,zd:player.zd,dx:player.dx,dy:player.dy,face:player.face,step:player.step,swing:player.swing,swDur:player.swDur,
+    sdx:player.sdx,sdy:player.sdy,sfx:player.sfx,sfy:player.sfy,jl:player.jl,hop:player.hop,hs:hot[sel],wear:Object.assign({},wear)};
+  player.x=v.x; player.y=v.y; player.z=v.z||0; player.zd=v.z||0; player.dx=v.dx; player.dy=v.dy; player.face=v.face; player.step=v.step||0;
+  player.swDur=.42; player.swing=(v.sw>=0)?(1-v.sw)*.42:0; player.sdx=v.sdx; player.sdy=v.sdy; player.sfx=v.sfx; player.sfy=v.sfy; player.jl=v.jl||0; player.hop=null;
+  hot[sel]=v.held||null; Object.assign(wear,v.wear||{});
+  mp.tag=v.name||'เพื่อน';
+  try{ drawEntIso([0,2,null],t); }
+  finally{
+    mp.tag=null;
+    player.x=keep.x; player.y=keep.y; player.z=keep.z; player.zd=keep.zd; player.dx=keep.dx; player.dy=keep.dy; player.face=keep.face; player.step=keep.step;
+    player.swing=keep.swing; player.swDur=keep.swDur; player.sdx=keep.sdx; player.sdy=keep.sdy; player.sfx=keep.sfx; player.sfy=keep.sfy; player.jl=keep.jl; player.hop=keep.hop;
+    hot[sel]=keep.hs; Object.assign(wear,keep.wear);
+  }
+}
 function packWorld(){
   const A=saveArrays(), arrs={};
   for(const k in A) arrs[k]=rleEnc(A[k]);
-  return {v:1,W:W,H:H,seed:seed,arrs:arrs,scaf:rleEnc(scaf),clock:clock,dayNum:dayNum,regrowT:regrowT,regrowInit:regrowInit,spawn:[spawnX,spawnY],
+  return {v:1,W:W,H:H,seed:seed,arrs:arrs,scaf:rleEnc(scaf),clock:clock,dayNum:dayNum,spawn:[spawnX,spawnY],
     chests:JSON.parse(JSON.stringify(chests)),furnaces:JSON.parse(JSON.stringify(furnaces)),tnts:JSON.parse(JSON.stringify(tnts)),mines:JSON.parse(JSON.stringify(mines)),
     sprouts:JSON.parse(JSON.stringify(sprouts)),planted:JSON.parse(JSON.stringify(planted))};
 }
-function applyWorld(w){
-  if(!w||w.W!==W||w.H!==H||!w.arrs) throw new Error('โลกนี้ใช้กับเกมเวอร์ชันนี้ไม่ได้');
+/* ---- ฝั่งหัวห้อง ---- */
+function mpHostAccept(conn){
+  const p={conn:conn,id:0,name:'',welcomed:false,ready:false,x:0,y:0,z:0,zd:0,dx:0,dy:1,face:1,step:0,sw:-1,sdx:0,sdy:1,sfx:0,sfy:0,jl:0,held:null,
+    wear:{hat:0,shirt:0,pants:0,boots:0},health:HPMAX,dead:false,kbcd:0,hurtQ:0,kbQ:null,zk:new Set(),ak:new Set()};
+  const used=new Set(mp.peers.map(function(q){ return q.id; }));
+  for(let i=1;i<=MP_MAXG;i++) if(!used.has(i)){ p.id=i; break; }
+  p.name='เพื่อน '+p.id;
+  mp.peers.push(p);
+  conn.on('data',function(m){ try{ mpHostData(p,m); }catch(e){ mpSetStatus('ข้อมูลจากเพื่อนมีปัญหา: '+(e&&e.message||e)); } });
+  conn.on('close',function(){ mpDropPeer(p); });
+  conn.on('error',function(e){ mpSetStatus('การเชื่อมต่อมีปัญหา: '+mpErr(e)); });
+}
+function mpDropPeer(p){
+  const k=mp.peers.indexOf(p); if(k<0) return;
+  mp.peers.splice(k,1); mp.vis.delete(p.id);
+  if(p.ready){ say('👋 '+p.name+' ออกจากห้องแล้ว',2500); mpBcast({t:'say',x:'👋 '+p.name+' ออกจากห้องแล้ว',ms:2500}); }
+  mpSetStatus('ห้อง '+mp.code+': '+p.name+' ออกไปแล้ว (เหลือเพื่อน '+mp.peers.length+' คน)'); if(mpOpen) mpRender();
+}
+function mpFlush(){
+  const t=mpDiffTiles(), o=mpDiffObjs();
+  if(t) mpBcast({t:'tiles',c:t});
+  if(o) mpBcast({t:'objs',o:o});
+}
+function mpHostData(p,m){
+  if(!m||typeof m!=='object') return;
+  switch(m.t){
+    case 'join':
+      mpFlush();
+      p.conn.send({t:'welcome',id:p.id,name:p.name,w:packWorld(),hp:[player.x,player.y,player.z||0]});
+      p.welcomed=true; break;
+    case 'ready':
+      p.ready=true; p.zk.clear(); p.ak.clear();
+      say('🙋 '+p.name+' เข้าห้องแล้ว',2500); mpBcast({t:'say',x:'🙋 '+p.name+' เข้าห้องแล้ว',ms:2500},p);
+      mpSetStatus('ห้อง '+mp.code+': มีเพื่อน '+mp.peers.length+' คนในห้อง'); if(mpOpen) mpRender(); break;
+    case 'p':
+      p.x=+m.x||0; p.y=+m.y||0; p.z=+m.z||0; p.zd=+m.zd||0; p.dx=m.dx|0; p.dy=m.dy|0; p.face=m.face|0; p.step=+m.step||0; p.sw=(m.sw===undefined?-1:+m.sw);
+      p.sdx=+m.sdx||0; p.sdy=+m.sdy||0; p.sfx=+m.sfx||0; p.sfy=+m.sfy||0; p.jl=+m.jl||0; p.held=m.held||null; p.wear=m.wear||p.wear;
+      p.health=(m.hp===undefined?p.health:+m.hp); p.dead=!!m.dead;
+      if(m.d) mpHostDmg(p,m.d);
+      break;
+    case 'tiles': if(mpBase){ mpApplyTiles(m.c); mpBcast(m,p); } break;
+    case 'objs': if(mpOBase){ mpApplyObjs(m.o); mpBcast(m,p); } break;
+    case 'bye': mpDropPeer(p); break;
+  }
+}
+function mpKillZ(z,p){ dropTo=p.conn; try{ zKill(z); } finally{ dropTo=null; } }
+function mpKillA(a,p){ dropTo=p.conn; try{ killAnimal(a); } finally{ dropTo=null; } }
+function mpHostDmg(p,d){
+  const zm=new Map(); for(const z of zombies) if(z.id) zm.set(z.id,z);
+  const am=new Map(); for(const a of animals) if(a.id) am.set(a.id,a);
+  for(const e of (d.z||[])){ const z=zm.get(e[0]); if(!z||z.fading||z.hp<=0) continue; z.hp-=+e[1]||0; z.flash=.15; if(z.hp<=0) mpKillZ(z,p); else zHit(z); }
+  for(const id of (d.zk||[])){ const z=zm.get(id); if(!z||z.fading) continue; z.hp=0; mpKillZ(z,p); }
+  for(const id of (d.zb||[])){ const z=zm.get(id); if(z&&z.hp>0) z.burn=5; }
+  for(const e of (d.a||[])){ const a=am.get(e[0]); if(!a) continue; a.hp-=+e[1]||0; a.flash=.15; a.flee=2.5; if(a.hp<=0) mpKillA(a,p); }
+  for(const id of (d.ak||[])){ const a=am.get(id); if(!a) continue; a.hp=0; mpKillA(a,p); }
+  for(const id of (d.ab||[])){ const a=am.get(id); if(a&&a.hp>0) a.burn=5; }
+}
+function mpHostSnap(p){
+  const m={t:'s',c:+clock.toFixed(2),d:dayNum,pl:[Object.assign({id:0,name:'หัวห้อง'},mpMyState())]};
+  for(const q of mp.peers) if(q.ready&&q!==p) m.pl.push(mpPeerState(q));
+  m.z=mpEntSync(zombies,p.zk,p.x,p.y,ZDYN);
+  m.a=mpEntSync(animals,p.ak,p.x,p.y,ADYN);
+  const ea=[]; for(const e of earrows){ if(!e.id) e.id=++mp.idc; if(Math.hypot(e.x-p.x,e.y-p.y)<35) ea.push([e.id,+e.x.toFixed(2),+e.y.toFixed(2),e.vx,e.vy,+e.life.toFixed(2),e.spear?1:0]); }
+  m.e=ea;
+  if(p.hurtQ>.001||p.kbQ){ m.h={d:+p.hurtQ.toFixed(2),kb:p.kbQ}; p.hurtQ=0; p.kbQ=null; }
+  return m;
+}
+/* ---- ฝั่งแขก ---- */
+function applyWorldGuest(w){
+  if(!w||w.W!==W||w.H!==H||!w.arrs) throw new Error('โลกของหัวห้องใช้กับเกมเวอร์ชันนี้ไม่ได้');
   const A=saveArrays(), tmp={};
   for(const k in A){ tmp[k]=new A[k].constructor(A[k].length); if(typeof w.arrs[k]!=='string') throw new Error('ข้อมูลโลกไม่ครบ'); rleDec(w.arrs[k],tmp[k]); }
   const sc2=new Uint8Array(W*H); if(typeof w.scaf==='string') rleDec(w.scaf,sc2);
   for(const k in A) A[k].set(tmp[k]);
   scaf.set(sc2); scafHit.fill(0);
   seed=w.seed|0;
-  replObj(chests,w.chests); normChests(); replObj(furnaces,w.furnaces); replObj(tnts,w.tnts); replObj(mines,w.mines); replObj(sprouts,w.sprouts); replObj(planted,w.planted);
+  replObj(chests,w.chests); replObj(furnaces,w.furnaces); replObj(tnts,w.tnts); replObj(mines,w.mines); replObj(sprouts,w.sprouts); replObj(planted,w.planted);
   for(const k in regen) delete regen[k]; for(const k in dreg) delete dreg[k];
-  zombies.length=0; arrows.length=0; earrows.length=0; booms.length=0; animals.length=0; animalT=0;
+  zombies.length=0; arrows.length=0; earrows.length=0; booms.length=0; animals.length=0; drops.length=0;
+  mp.zmap.clear(); mp.amap.clear(); mp.vis.clear(); mp.hitE.clear();
+  gKZ.length=gKA.length=gBZ.length=gBA.length=0;
   clock=+w.clock||0; dayNum=w.dayNum||1; nightLeft=0; spawnT=0; hurtT=0; lastDayTxt='';
-  regrowT=+w.regrowT||0; regrowInit=w.regrowInit||regrowInit;
   if(w.spawn){ spawnX=+w.spawn[0]; spawnY=+w.spawn[1]; }
-  placeBoss(); placeSlimes();
-  for(let k=0;k<ANIMAL_N;k++) spawnAnimal(true);
-  znActive=false; znLeft.fill(0); znCool.fill(0);
-  if(isNightNow()){ startScNight(); placeHm(); }
+  znActive=false;
   curFurn=-1; closePanel();
-  { const sf=surf(player.x,player.y); if(!(sf===sf)||!pFree(player.x,player.y,Math.max(0,sf))){ const sp=dropSpot(player.x,player.y); player.x=sp[0]; player.y=sp[1]; } }
-  player.z=0; player.zd=0; player.hop=null; player.kb=null;
-  cam.x=player.x; cam.y=player.y;
-  updateZ(1); updateDayText(); updateHud();
 }
-function mpOfferWorld(msg){
-  if(!msg||!msg.w||msg.w.W!==W||msg.w.H!==H){ mpSetStatus('ข้อมูลโลกจากเพื่อนใช้ไม่ได้ (เกมคนละเวอร์ชันหรือข้อมูลเสีย)'); return; }
-  if(holdGame){ mpSetStatus('มีหน้าต่างอื่นเปิดอยู่ ปิดก่อนแล้วกดซิงค์ใหม่'); return; }
-  closeMp();
-  ask('โหลดโลกของเพื่อน?','เพื่อนอยู่วันที่ '+(msg.w.dayNum||1)+' ส่วนคุณอยู่วันที่ '+dayNum+'\nโลกของเพื่อนจะทับโลกของคุณ สิ่งที่คุณสร้างไว้ในโลกนี้จะหาย (เก็บโลกเดิมสำรองไว้ 1 ช่อง กู้คืนได้ในหน้าเพื่อน) ของในกระเป๋า เลือด และตำแหน่งของคุณยังอยู่เหมือนเดิม',[
-    {t:'✅ ยืนยัน โหลดโลกเพื่อน',fn:function(){ mpApply(msg.w); }},
-    {t:'ยกเลิก',gr:1}
-  ]);
-}
-function mpApply(w){
-  let bak=true;
-  try{ localStorage.setItem(MP_BAK,JSON.stringify(buildSave())); }catch(e){ bak=false; }
+function mpGuestWelcome(m){
   try{
-    applyWorld(w);
-    saveGame(false);
-    say('โหลดโลกของเพื่อนแล้ว วันที่ '+dayNum+(bak?'':' (เก็บโลกสำรองไม่ได้ พื้นที่เต็ม)'),3200);
-  }catch(e){ say('โหลดโลกเพื่อนไม่ได้: '+(e&&e.message||e),3800); }
-}
-function mpRestoreBackup(){
-  let sv=null; try{ const t=localStorage.getItem(MP_BAK); if(t) sv=JSON.parse(t); }catch(_){}
-  if(!sv||sv.v!==1){ mpSetStatus('ยังไม่มีโลกสำรอง'); return; }
-  closeMp();
-  ask('กู้โลกสำรอง?',saveInfo(sv)+'\nโลกตอนนี้จะถูกแทนที่ด้วยโลกสำรองก่อนโหลดโลกเพื่อน',[
-    {t:'ยืนยัน',fn:function(){ try{ loadSave(sv); saveGame(false); say('กู้โลกสำรองแล้ว',2000); }catch(e){ say('กู้ไม่ได้: '+(e&&e.message||e),3500); } }},
-    {t:'ยกเลิก',gr:1}
-  ]);
-}
-function mpOnData(m){
-  if(!m||typeof m!=='object') return;
-  if(m.t==='hi'){
-    const me={day:dayNum,clock:clock}, ot={day:m.day|0,clock:+m.clock||0};
-    if(mpAhead(ot,me)){ mpSetStatus('เพื่อนอยู่วันที่ '+ot.day+' มากกว่าคุณ (วันที่ '+me.day+') กำลังขอโลกจากเพื่อน...'); mpSend({t:'want'}); }
-    else if(mpAhead(me,ot)){ mpSetStatus('คุณอยู่วันที่ '+me.day+' มากกว่าเพื่อน (วันที่ '+ot.day+') รอเพื่อนขอโลกของคุณ'); }
-    else mpSetStatus('วันเท่ากัน ('+me.day+') ไม่ต้องซิงค์');
-  } else if(m.t==='want'){
-    mpSetStatus('กำลังส่งโลกของคุณให้เพื่อน...');
-    if(mpSend({t:'world',w:packWorld()})) mpSetStatus('ส่งโลกให้เพื่อนแล้ว');
-  } else if(m.t==='world'){
-    mpOfferWorld(m);
+    mp.own=buildSave();
+    applyWorldGuest(m.w);
+    mp.gst=true; mp.myId=m.id|0;
+    player.x=(+m.hp[0])+.7; player.y=(+m.hp[1])+.7; player.z=0; player.zd=0; player.hop=null; player.kb=null; player.swing=0; player.hitPending=false; player.jl=0;
+    { const sf=surf(player.x,player.y); if(!(sf===sf)||!pFree(player.x,player.y,Math.max(0,sf))){ const sp=dropSpot(+m.hp[0],+m.hp[1]); player.x=sp[0]; player.y=sp[1]; } }
+    cam.x=player.x; cam.y=player.y;
+    mpSnapBase(); mpSnapOBase();
+    updateZ(1); updateDayText(); updateHud();
+    mp.tD=mpNow(); mp.tP=0;
+    mpSend({t:'ready'});
+    mpSetStatus('เข้าห้อง '+mp.code+' แล้ว คุณคือ "'+(m.name||'เพื่อน')+'" โลกนี้เป็นของหัวห้อง');
+    closeMp(); say('🏠 เข้าห้องของหัวห้องแล้ว โลกนี้ใช้ร่วมกัน (ของในกระเป๋ายังเป็นของคุณ)',4000);
+  }catch(e){
+    mp.gst=false; mpSetStatus('เข้าห้องไม่สำเร็จ: '+(e&&e.message||e));
+    if(mp.own){ try{ loadSave(mp.own); }catch(_){} mp.own=null; }
+    mpCleanup(); if(mpOpen) mpRender();
   }
 }
-function mpOnOpen(){
-  clearTimeout(mp.tmo); mp.open=true;
-  mpSetStatus('เชื่อมต่อกับเพื่อนแล้ว 🎉');
-  mpSend({t:'hi',day:dayNum,clock:clock});
-  mpRender();
+function mpPersonal(){
+  return {inv:Object.assign({},inv),tools:Object.assign({},tools),wear:Object.assign({},wear),bootsHave:bootsHave.slice(),hot:hot.slice(),sel:sel,
+    health:dead?HPMAX:health,hunger:dead?100:hunger,aliveT:aliveT};
 }
-function mpWire(conn){
-  mp.conn=conn;
-  conn.on('open',mpOnOpen);
-  conn.on('data',mpOnData);
-  conn.on('close',function(){ if(mp.conn===conn){ mp.conn=null; mp.open=false; mpSetStatus('เพื่อนตัดการเชื่อมต่อแล้ว'); mpRender(); } });
-  conn.on('error',function(e){ mpSetStatus('การเชื่อมต่อมีปัญหา: '+mpErr(e)); });
-  if(conn.open) mpOnOpen();
+function mpGuestSave(manual){
+  if(!mp.own) return false;
+  try{
+    const sv=Object.assign({},mp.own,mpPersonal(),{t:Date.now()});
+    localStorage.setItem(SAVE_KEY,JSON.stringify(sv));
+    if(manual) say('บันทึกของส่วนตัวแล้ว (โลกในห้องบันทึกที่เครื่องหัวห้อง)',2800);
+    return true;
+  }catch(e){ if(manual) say('บันทึกไม่ได้',2000); return false; }
+}
+function mpGuestLeave(msg){
+  if(!mp.gst) return;
+  mp.gst=false;
+  const own=mp.own; mp.own=null;
+  const personal=mpPersonal();
+  mp.vis.clear(); mp.zmap.clear(); mp.amap.clear(); mpBase=null; mpOBase=null;
+  mpCleanup();
+  try{ loadSave(Object.assign({},own,personal)); say(msg||'ออกจากห้องแล้ว กลับมาที่โลกของคุณเอง',3500); }
+  catch(e){ say('กลับโลกเดิมไม่ได้: '+(e&&e.message||e),4000); }
+  if(mpOpen) mpRender();
+}
+function mpGuestSnap(m){
+  clock=+m.c; dayNum=m.d|0; updateDayText();
+  const seen=new Set();
+  for(const st of (m.pl||[])){ if(st.id===mp.myId) continue; seen.add(st.id); mpVisSet(st); }
+  for(const id of Array.from(mp.vis.keys())) if(!seen.has(id)) mp.vis.delete(id);
+  mpEntApply(zombies,mp.zmap,m.z,ZDYN,ZBOOL);
+  mpEntApply(animals,mp.amap,m.a,ADYN,NOBOOL);
+  earrows.length=0; const now=mpNow();
+  for(const [id,tt] of Array.from(mp.hitE)) if(tt<now) mp.hitE.delete(id);
+  for(const e of (m.e||[])){ if(mp.hitE.has(e[0])) continue; earrows.push({id:e[0],x:e[1],y:e[2],vx:e[3],vy:e[4],life:e[5],spear:!!e[6]}); }
+  if(m.h&&!dead){
+    health-=m.h.d; hurtT=.3; shake.t=.2; shake.i=-1;
+    if(m.h.d>.001) popup(player.x*T,player.y*T-16,'-'+m.h.d.toFixed(1).replace('.0',''));
+    if(m.h.kb) knockDir(m.h.kb.ux,m.h.kb.uy,m.h.kb.left);
+    if(health<=0){ health=0; die(); } drawBars();
+  }
+}
+function mpGuestData(m){
+  if(!m||typeof m!=='object') return;
+  switch(m.t){
+    case 'welcome': mpGuestWelcome(m); break;
+    case 's': if(mp.gst) mpGuestSnap(m); break;
+    case 'tiles': if(mp.gst&&mpBase) mpApplyTiles(m.c); break;
+    case 'objs': if(mp.gst&&mpOBase) mpApplyObjs(m.o); break;
+    case 'say': say(String(m.x||''),+m.ms||2500); break;
+    case 'drop':
+      addDrop(m.id,m.n,m.x,m.y);
+      if(m.id==='stone') seenStone=true; if(m.id==='ingot') seenIron=true; if(m.id==='gingot') seenGold=true;
+      updateHud(); break;
+    case 'kick': mpGuestLeave('หัวห้องปิดห้องแล้ว กลับมาที่โลกของคุณเอง'); break;
+  }
+}
+function tickGuest(dt){
+  for(let k=booms.length-1;k>=0;k--){ booms[k].t+=dt; if(booms[k].t>.45) booms.splice(k,1); }
+  if(hurtT>0) hurtT-=dt;
+  clock+=dt; updateDayText();
+  const kk=Math.min(1,dt*14);
+  for(const z of zombies){
+    z.t+=dt; if(z.flash>0) z.flash-=dt;
+    if(z.nx!==undefined){ z.x+=(z.nx-z.x)*kk; z.y+=(z.ny-z.y)*kk; }
+    z.zd=(z.zd||0)+((z.z||0)-(z.zd||0))*kk;
+  }
+  for(const a of animals){
+    a.t+=dt; if(a.flash>0) a.flash-=dt;
+    if(a.nx!==undefined){ a.x+=(a.nx-a.x)*kk; a.y+=(a.ny-a.y)*kk; }
+  }
+}
+function mpGuestDmg(){
+  const now=mpNow(), d={z:[],a:[],zk:gKZ.splice(0),ak:gKA.splice(0),zb:[],ab:[]};
+  for(const z of zombies){
+    if(!z.id) continue;
+    if(z.sh!==undefined&&z.hp<z.sh-1e-6){ const dm=z.sh-z.hp; d.z.push([z.id,+dm.toFixed(2)]); z.pd=(z.pd||0)+dm; z.ph=z.hh; z.pdT=now+.6; z.sh=z.hp; }
+    if(z.burn>0&&!z.bq){ z.bq=true; d.zb.push(z.id); }
+  }
+  for(const a of animals){
+    if(!a.id) continue;
+    if(a.sh!==undefined&&a.hp<a.sh-1e-6){ const dm=a.sh-a.hp; d.a.push([a.id,+dm.toFixed(2)]); a.pd=(a.pd||0)+dm; a.ph=a.hh; a.pdT=now+.6; a.sh=a.hp; }
+    if(a.burn>0&&!a.bq){ a.bq=true; d.ab.push(a.id); }
+  }
+  for(const e of earrows){ /* ลูกธนูที่โดนเราแล้วให้จำไว้ ไม่ให้ซ้ำ */ }
+  return (d.z.length||d.a.length||d.zk.length||d.ak.length||d.zb.length||d.ab.length)?d:null;
+}
+function mpTick(dt){
+  const now=mpNow();
+  if(mp.role==='host'&&mp.peers.length){
+    for(const p of mp.peers){ if(p.kbcd>0) p.kbcd-=dt; if(p.ready) mpVisSet(mpPeerState(p)); }
+    if(now-mp.tD>=.3){ mp.tD=now; mpFlush(); }
+    if(now-mp.tS>=.1){ mp.tS=now; for(const p of mp.peers){ if(!p.ready) continue; try{ p.conn.send(mpHostSnap(p)); }catch(_){} } }
+  } else if(mp.gst&&mp.conn){
+    if(now-mp.tD>=.3){ mp.tD=now; const t=mpDiffTiles(), o=mpDiffObjs(); if(t) mpSend({t:'tiles',c:t}); if(o) mpSend({t:'objs',o:o}); }
+    if(now-mp.tP>=.1){ mp.tP=now; const st=mpMyState(); st.t='p'; st.hp=+health.toFixed(2); const dm=mpGuestDmg(); if(dm) st.d=dm; mpSend(st); }
+  }
+  mpVisTick(dt);
+}
+/* ---- เชื่อมต่อ ---- */
+function mpSend(o){ try{ if(mp.conn&&mp.conn.open){ mp.conn.send(o); return true; } }catch(e){ mpSetStatus('ส่งข้อมูลไม่ได้: '+mpErr(e)); } return false; }
+function mpCleanup(){
+  clearTimeout(mp.tmo);
+  if(mp.role==='host'){ for(const p of mp.peers){ try{ p.conn.send({t:'kick'}); }catch(_){} } }
+  const cs=mp.peers.map(function(p){ return p.conn; }); if(mp.conn) cs.push(mp.conn);
+  const pr=mp.peer;
+  mp.conn=null; mp.peer=null; mp.open=false; mp.code=''; mp.role=''; mp.peers=[]; mp.vis.clear();
+  if(!mp.gst){ mpBase=null; mpOBase=null; }
+  setTimeout(function(){ for(const c of cs){ try{ c.close(); }catch(_){} } try{ if(pr) pr.destroy(); }catch(_){} },250);
 }
 function mpHost(){
   mpLoadLib(function(ok){
     if(!ok){ mpSetStatus('โหลดตัวเชื่อมต่อไม่ได้ ต้องต่ออินเทอร์เน็ตก่อน (เล่นคนเดียวยังเล่นได้ปกติ)'); return; }
+    if(mp.gst) mpGuestLeave('ออกจากห้องแล้ว');
     mpCleanup(); let tries=0;
     (function openRoom(){
       const code=mpCode(); mp.code=code; mp.role='host';
       let pr; try{ pr=new Peer(MP_PREFIX+code); }catch(e){ mpSetStatus('สร้างห้องไม่ได้: '+mpErr(e)); return; }
       mp.peer=pr; mpSetStatus('กำลังสร้างห้อง...');
-      pr.on('open',function(){ mpSetStatus('ห้องพร้อมแล้ว รหัส '+code+'\nบอกรหัสนี้ให้เพื่อน แล้วอย่าปิดหน้านี้ค้างไว้จนกว่าเพื่อนจะเข้า'); mpRender(); });
-      pr.on('connection',function(c){ if(mp.conn&&mp.conn.open){ try{ c.close(); }catch(_){} return; } mpWire(c); });
+      pr.on('open',function(){ mpSnapBase(); mpSnapOBase(); mp.open=true; mpSetStatus('ห้องพร้อมแล้ว รหัส '+code+'\nบอกรหัสนี้ให้เพื่อน (ได้ไม่เกิน '+MP_MAXG+' คน) คุณคือหัวห้อง ถ้าคุณปิดเกม ห้องจะปิดทันที'); mpRender(); });
+      pr.on('connection',function(c){ if(mp.peers.length>=MP_MAXG){ try{ c.close(); }catch(_){} return; } mpHostAccept(c); });
       pr.on('error',function(e){
         if(e&&e.type==='unavailable-id'&&tries++<6){ try{ pr.destroy(); }catch(_){} openRoom(); return; }
         mpSetStatus('ผิดพลาด: '+mpErr(e)); mpRender();
@@ -4601,36 +4924,44 @@ function mpHost(){
 }
 function mpJoin(code){
   code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-  if(code.length!==4){ mpSetStatus('ใส่รหัสห้อง 4 ตัวอักษรของเพื่อนก่อน'); return; }
+  if(code.length!==4){ mpSetStatus('ใส่รหัสห้อง 4 ตัวอักษรของหัวห้องก่อน'); return; }
   mpLoadLib(function(ok){
     if(!ok){ mpSetStatus('โหลดตัวเชื่อมต่อไม่ได้ ต้องต่ออินเทอร์เน็ตก่อน (เล่นคนเดียวยังเล่นได้ปกติ)'); return; }
+    if(mp.gst) mpGuestLeave('ออกจากห้องแล้ว');
     mpCleanup();
     let pr; try{ pr=new Peer(); }catch(e){ mpSetStatus('เชื่อมต่อไม่ได้: '+mpErr(e)); return; }
     mp.peer=pr; mp.role='guest'; mp.code=code; mpSetStatus('กำลังเข้าห้อง '+code+'...');
     pr.on('open',function(){
-      const c=pr.connect(MP_PREFIX+code,{reliable:true}); mpWire(c);
+      const c=pr.connect(MP_PREFIX+code,{reliable:true}); mp.conn=c;
+      c.on('open',function(){ clearTimeout(mp.tmo); mp.open=true; mpSetStatus('เชื่อมต่อแล้ว กำลังโหลดโลกของหัวห้อง...'); c.send({t:'join'}); });
+      c.on('data',function(m){ try{ mpGuestData(m); }catch(e){ mpSetStatus('ข้อมูลจากหัวห้องมีปัญหา: '+(e&&e.message||e)); } });
+      c.on('close',function(){ if(mp.conn===c){ if(mp.gst) mpGuestLeave('หัวห้องออกไปแล้ว ห้องปิด กลับมาที่โลกของคุณเอง'); else { mp.conn=null; mp.open=false; mpSetStatus('หัวห้องตัดการเชื่อมต่อแล้ว'); if(mpOpen) mpRender(); } } });
+      c.on('error',function(e){ mpSetStatus('การเชื่อมต่อมีปัญหา: '+mpErr(e)); });
       mp.tmo=setTimeout(function(){ if(!mp.open) mpSetStatus('เชื่อมไม่ติดภายใน 20 วินาที\nอาจเป็นเพราะเครือข่าย (เน็ตมือถือมักติดยาก) ลองให้ทั้งคู่ใช้ไวไฟ'); },20000);
     });
     pr.on('error',function(e){ clearTimeout(mp.tmo); mpSetStatus('ผิดพลาด: '+mpErr(e)); });
   });
 }
 function mpRender(){
-  const hasBak=(function(){ try{ return !!localStorage.getItem(MP_BAK); }catch(_){ return false; } })();
-  mbox.innerHTML='<div class="mh"><span>👥 เล่นกับเพื่อน</span><button id="mclose">✕</button></div>'
-   +'<div id="mstat">'+''+'</div>'
-   +'<button class="big" id="mhost">🏠 สร้างห้อง (ได้รหัส 4 ตัว)</button>'
-   +'<div class="mrow"><input id="mcode" maxlength="4" placeholder="รหัส" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big" id="mjoin">เข้าห้อง</button></div>'
-   +(mp.open?'<button class="big" id="msync">🔄 ซิงค์ใหม่</button>':'')
-   +((mp.peer||mp.conn)?'<button class="big gr" id="mleave">ตัดการเชื่อมต่อ</button>':'')
-   +(hasBak?'<button class="big gr" id="mbak">↩ กู้โลกสำรอง (ก่อนโหลดโลกเพื่อน)</button>':'')
-   +'<div class="mnote">ซิงค์เฉพาะตัวโลก (พื้น บล็อก ดิน หลุม น้ำ ต้นไม้ เสา หีบ เตา นั่งร้าน เวลา) คนที่อยู่วันน้อยกว่าจะโหลดโลกของคนที่วันเยอะกว่าทับ ของในกระเป๋า เลือด เกราะ ตำแหน่ง ซอมบี้ สัตว์ ไม่ซิงค์ ต้องออนไลน์พร้อมกัน ไม่เห็นเพื่อนเดินสด ต้องกดซิงค์ใหม่เองเมื่อต้องการ</div>';
-  document.getElementById('mstat').textContent=mp.status||'สร้างห้องแล้วบอกรหัสเพื่อน หรือใส่รหัสห้องของเพื่อน';
+  let h='<div class="mh"><span>👥 เล่นกับเพื่อน</span><button id="mclose">✕</button></div><div id="mstat"></div>';
+  if(mp.gst){
+    h+='<div class="mnote">คุณอยู่ในห้อง '+mp.code+' (โลกของหัวห้อง) · คนอื่นในห้อง: '+(Array.from(mp.vis.values()).map(function(v){ return v.name; }).join(', ')||'-')+'</div>';
+    h+='<button class="big gr" id="mleave">ออกจากห้อง กลับโลกของตัวเอง</button>';
+  } else if(mp.role==='host'){
+    h+='<div class="mnote">รหัสห้อง: <b>'+mp.code+'</b> · เพื่อนในห้อง '+mp.peers.filter(function(p){ return p.ready; }).length+'/'+MP_MAXG+' คน</div>';
+    h+='<button class="big gr" id="mleave">ปิดห้อง</button>';
+  } else {
+    h+='<button class="big" id="mhost">🏠 สร้างห้อง (คุณเป็นหัวห้อง)</button>'
+      +'<div class="mrow"><input id="mcode" maxlength="4" placeholder="รหัส" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big" id="mjoin">เข้าห้อง</button></div>';
+    if(mp.role==='guest') h+='<button class="big gr" id="mleave">ยกเลิก</button>';
+  }
+  h+='<div class="mnote">หัวห้องถือโลกจริงทั้งหมด (ซอมบี้ สัตว์ เวลา) คนที่เข้าห้องจะเล่นในโลกของหัวห้อง บล็อกที่วางหรือทุบทุกคนเห็นพร้อมกัน ของในกระเป๋า เลือด และเซฟส่วนตัวของแต่ละคนแยกกัน ออกจากห้องแล้วกลับโลกเดิมของตัวเอง ถ้าหัวห้องปิดเกม ห้องจะปิด</div>';
+  mbox.innerHTML=h;
+  document.getElementById('mstat').textContent=mp.status||'สร้างห้องแล้วบอกรหัสเพื่อน หรือใส่รหัสห้องของหัวห้อง';
   document.getElementById('mclose').addEventListener('click',closeMp);
-  document.getElementById('mhost').addEventListener('click',mpHost);
-  document.getElementById('mjoin').addEventListener('click',function(){ mpJoin(document.getElementById('mcode').value); });
-  const sy=document.getElementById('msync'); if(sy) sy.addEventListener('click',function(){ if(!mpSend({t:'hi',day:dayNum,clock:clock})) mpSetStatus('ยังไม่ได้เชื่อมกับเพื่อน'); else mpSetStatus('กำลังเทียบวันกับเพื่อน...'); });
-  const lv=document.getElementById('mleave'); if(lv) lv.addEventListener('click',function(){ mpCleanup(); mpSetStatus('ตัดการเชื่อมต่อแล้ว'); mpRender(); });
-  const bk=document.getElementById('mbak'); if(bk) bk.addEventListener('click',mpRestoreBackup);
+  const bh=document.getElementById('mhost'); if(bh) bh.addEventListener('click',mpHost);
+  const bj=document.getElementById('mjoin'); if(bj) bj.addEventListener('click',function(){ mpJoin(document.getElementById('mcode').value); });
+  const lv=document.getElementById('mleave'); if(lv) lv.addEventListener('click',function(){ if(mp.gst) mpGuestLeave('ออกจากห้องแล้ว กลับมาที่โลกของคุณเอง'); else { mpCleanup(); mpSetStatus('ปิดแล้ว'); } mpRender(); });
 }
 function openMp(){ if(panelOpen) closePanel(); if(setOpen) closeSet(); setOpen=true; mpOpen=true; attackHeld=false; mpRender(); mpp.style.display='flex'; }
 let mpOpen=false;
@@ -4654,6 +4985,7 @@ function exportSave(){
   }catch(e){ say('ส่งออกไม่ได้: '+(e&&e.message||e),3500); }
 }
 function importSaveFile(ev){
+  if(mp.gst){ ev.target.value=''; say('ออกจากห้องเพื่อนก่อน แล้วค่อยนำเข้าเซฟ',2600); return; }
   const fl=ev.target.files&&ev.target.files[0]; ev.target.value=''; if(!fl) return;
   const rd=new FileReader();
   rd.onload=function(){
