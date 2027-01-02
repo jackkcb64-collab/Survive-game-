@@ -175,10 +175,11 @@ const chests={};
 const PIL_N=7, PIL_MAX=10;
 function pilMax(tier){ const r=Math.random(); return tier===3?Math.round(230+r*60):tier===2?Math.round(150+r*50):(tier===1?Math.round(100+r*40):Math.round(60+r*30)); }
 const topo=new Uint8Array(W*H);
+const fortId=new Uint16Array(W*H), fdoor=new Uint16Array(W*H), fortStore=[null,[],[],[],[]]; let fortSeq=0;
 const HP=[0,24,32,1,1,1,1,1,48,10,1,60,90,1,1,120,180,1,30,30,48,6,40,60,120,255,255,1,60,255,180,270,255,10,30];
 const LIGHT_R=5;
 const player={z:0,zd:0,x:W/2,y:H/2,face:1,step:0,dx:0,dy:1,swing:0,hitPending:false,sdx:0,sdy:1,swDur:.42};
-const inv={fbomb:0,slime:0,scaf:0,dirt:0,wood:0,stone:0,berry:0,flower:0,potion:0,grass:0,arrow:0,iron:0,ingot:0,furnace:0,torch:0,bwood:0,bstone:0,mix:0,stairs:0,spike:0,coal:0,bullet:0,ibullet:0,box:0};
+const inv={fort1:0,fort2:0,fort3:0,fort4:0,fbomb:0,slime:0,scaf:0,dirt:0,wood:0,stone:0,berry:0,flower:0,potion:0,grass:0,arrow:0,iron:0,ingot:0,furnace:0,torch:0,bwood:0,bstone:0,mix:0,stairs:0,spike:0,coal:0,bullet:0,ibullet:0,box:0};
 const scaf=new Uint8Array(W*H), scafHit=new Uint8Array(W*H);
 const explored=new Uint8Array(W*H);
 const mapCv=document.createElement('canvas'); mapCv.width=W; mapCv.height=H;
@@ -188,7 +189,7 @@ const cam={x:W/2,y:H/2};
 
 /* ---------- โซน (16 โซน โซนละ 50x50) ---------- */
 const ZSZ=50, ZG=4, ZTOT=16;
-let curZone=0, warpT=0, warpCd=0, bossPend=false;
+let curZone=0, warpT=0, warpCd=0, bossPend=false, dragonDead=false;
 const zInfo=[]; for(let k=0;k<ZTOT;k++) zInfo.push({gen:false,zs:null,an:null,ri:null});
 function zOrg(k){ return [(k%ZG)*ZSZ, Math.floor(k/ZG)*ZSZ]; }
 function zoneMul(){ return 1+.15*curZone; }
@@ -202,6 +203,23 @@ function arrivalOf(k,fromDir){ const o=zOrg(k); return fromDir>0?[o[0]+7.6,o[1]+
 function zoneLand(k,x,y,r){
   for(const d of [1,-1]){ const p=portalOf(k,d); if(p&&Math.hypot(x-p[0],y-p[1])<r) return true; }
   return false;
+}
+function adjustN(k,type,target,ref){
+  const ZO=zOrg(k), X0=ZO[0], Y0=ZO[1], have=[];
+  for(let y=Y0;y<Y0+ZSZ;y++) for(let x=X0;x<X0+ZSZ;x++){ const i=y*W+x; if(obj[i]===type) have.push(i); }
+  if(have.length>target){
+    for(let a=have.length-1;a>0;a--){ const b=Math.floor(Math.random()*(a+1)); const t=have[a]; have[a]=have[b]; have[b]=t; }
+    for(let q=0;q<have.length-target;q++){ const i=have[q]; obj[i]=0; hp[i]=0; }
+  } else {
+    let need=target-have.length, tries=0;
+    while(need>0&&tries<20000){
+      tries++;
+      const x=X0+2+Math.floor(Math.random()*(ZSZ-4)), y=Y0+2+Math.floor(Math.random()*(ZSZ-4)), i=y*W+x;
+      if(ground[i]!==2||obj[i]!==0||dirt[i]) continue;
+      if(Math.hypot(x+.5-ref[0],y+.5-ref[1])<5||zoneLand(k,x+.5,y+.5,5)) continue;
+      obj[i]=type; hp[i]=HP[type]; need--;
+    }
+  }
 }
 function genZone(k){
   const O=zOrg(k), X0=O[0], Y0=O[1];
@@ -258,8 +276,13 @@ function genZone(k){
     cam.x=player.x; cam.y=player.y;
   }
   const ref=(k===0)?[spawnX,spawnY]:arrivalOf(k,1);
-  { let placed=0, tries=0;
-    while(placed<2&&tries<8000){
+  const rj=(b,r)=>Math.round(b)+Math.floor(Math.random()*(2*r+1))-r;
+  adjustN(k,1,Math.max(50,Math.min(100,rj(50+k*50/15,5))),ref);
+  adjustN(k,2,Math.max(0,rj(6+k*24/15,3)),ref);
+  adjustN(k,20,Math.max(0,rj(3+k*9/15,2)),ref);
+  adjustN(k,8,k>=4?Math.max(1,Math.min(9,rj(1+(k-4)*8/11,1))):0,ref);
+  { let placed=0, tries=0; const gB=k>=8?(k-8)*2/7:0, gR=Math.random(), gTarget=k>=8?Math.max(0,Math.min(2,Math.round(gB)+(gR<.25?-1:gR>.75?1:0))):0;
+    while(placed<gTarget&&tries<8000){
       tries++;
       const gx=X0+3+Math.floor(Math.random()*(ZSZ-6)), gy=Y0+3+Math.floor(Math.random()*(ZSZ-6)), gi=gy*W+gx;
       if(ground[gi]!==2||obj[gi]!==0) continue;
@@ -330,7 +353,7 @@ function throwFbomb(){
   bombs.push({x0:player.x,y0:player.y,x1:tx,y1:ty,t:0,dur:.5});
   updateHud();
 }
-function igniteFire(x,y,send){
+function igniteFire(x,y,send,dur){
   const cx=Math.floor(x), cy=Math.floor(y), tiles=[], set=new Set();
   for(let dy=-3;dy<=3;dy++) for(let dx=-3;dx<=3;dx++){
     if(Math.hypot(dx,dy)>3.05) continue;
@@ -338,17 +361,17 @@ function igniteFire(x,y,send){
     if(tx<0||ty<0||tx>=W||ty>=H||ground[ty*W+tx]===0||!inCur(tx+.5,ty+.5)) continue;
     tiles.push([tx,ty]); set.add(ty*W+tx);
   }
-  fires.push({x:x,y:y,t:60,acc:0,sp:0,tiles:tiles,set:set});
+  fires.push({x:x,y:y,t:dur||60,du:dur||60,acc:0,sp:0,tiles:tiles,set:set});
   burst(x*T,y*T,'#ffb347',18); burst(x*T,y*T,'#ff4a3a',12); shake.t=.2; shake.i=-1;
   if(send){
-    const m={t:'fire',x:+x.toFixed(2),y:+y.toFixed(2)};
+    const m={t:'fire',x:+x.toFixed(2),y:+y.toFixed(2),du:dur||60};
     if(mp.gst) mpSend(m); else if(mp.role==='host') mpBcast(m);
   }
 }
 function fireDamage(f){
   if(!mp.gst){
     for(let k=zombies.length-1;k>=0;k--){
-      const z=zombies[k]; if(z.fading||z.hp<=0) continue;
+      const z=zombies[k]; if(z.fading||z.hp<=0||z.dragon) continue;
       if(!f.set.has(Math.floor(z.y)*W+Math.floor(z.x))) continue;
       z.hp-=1.5; z.flash=.1;
       if(z.hp<=0) zKill(z); else zHit(z);
@@ -375,14 +398,14 @@ function tickFires(dt){
     f.acc+=dt; if(f.acc>=.5){ f.acc-=.5; fireDamage(f); }
     f.sp+=dt;
     if(f.sp>=.12&&f.tiles.length){
-      f.sp=0; const k=Math.min(1,f.t/10);
+      f.sp=0; const k=Math.min(1,f.t/Math.min(10,(f.du||60)/2));
       for(let q=0;q<Math.ceil(3*k);q++){ const t=f.tiles[Math.floor(Math.random()*f.tiles.length)]; burst((t[0]+Math.random())*T,(t[1]+Math.random())*T,Math.random()<.5?'#ff8a1f':'#ffd23f',1); }
     }
   }
 }
 function drawFires(t){
   for(const f of fires){
-    const k=Math.min(1,f.t/10);
+    const k=Math.min(1,f.t/Math.min(10,(f.du||60)/2));
     for(const q of f.tiles){
       const fl=Math.sin(t*9+q[0]*1.7+q[1]*2.3)*.5+.5;
       ctx.fillStyle='rgba(255,'+(80+fl*90|0)+',20,'+((.32+.28*fl)*k).toFixed(3)+')';
@@ -395,7 +418,9 @@ function drawFires(t){
 }
 /* ---------- ย้ายโซน / วาร์ป ---------- */
 function popZone(k,first){
-  if(first&&k===7) placeBoss();
+  if(first&&k===11) placeBoss();
+  if(first&&k===7&&!giantDead&&!giantAny()) placeGiant();
+  if(first&&k===15&&!dragonDead&&!dragonAny()) placeDragon();
   if(first) placeSlimes(); else topUpSlimes(10);
   for(let q=0;q<ANIMAL_N;q++) spawnAnimal(true);
   zInfo[k].ar=Math.floor(dayNum/2);
@@ -407,13 +432,13 @@ function zoneStoreOut(){
   followers=[];
   { const L=mpPlayers();
     for(const z of zombies){
-      if(z.fading||z.tribe||z.sl||z.hm||z.boss||z.hp<=0) continue;
+      if(z.fading||z.tribe||z.sl||z.hm||z.boss||z.dragon||z.giant||z.hp<=0) continue;
       let d=1e9; for(const q of L) d=Math.min(d,Math.hypot(q.x-z.x,q.y-z.y));
       if(!L.length) d=Math.hypot(player.x-z.x,player.y-z.y);
       if(d<=10) followers.push(z);
     }
   }
-  Z.fires=fires.slice(); fires.length=0; bombs.length=0;
+  Z.fires=fires.slice(); fires.length=0; bombs.length=0; pzones.length=0; pbombs.length=0; dfire.length=0;
   Z.zs=zombies.filter(function(z){ return !z.fading&&!z.sc&&!z.hm&&!z.wv&&followers.indexOf(z)<0; });
   Z.an=animals.slice();
   zombies.length=0; animals.length=0; arrows.length=0; earrows.length=0; booms.length=0;
@@ -442,8 +467,9 @@ function switchZone(k,ax,ay){
   }
   followers=[];
   regrowInit=Z.ri||countNatural(); Z.ri=regrowInit; regrowT=0;
-  if(k===7&&bossPend&&!bossAlive()&&bossHome){ bossPend=false; zombies.push(mkBoss(bossHome[0],bossHome[1],BOSS_HP)); }
+  if(k===bossZone&&bossPend&&!bossAlive()&&bossHome){ bossPend=false; zombies.push(mkBoss(bossHome[0],bossHome[1],BOSS_HP)); }
   if(isNightNow()) startScNight();
+  if(isNightNow()&&curZone>=4&&!hmAlive()&&!hmSpawned[curZone+'_'+dayNum]) placeHm();
   updateZ(1); updateDayText();
 }
 function doWarp(dir){
@@ -499,12 +525,13 @@ function gen(){
   seed=(Math.random()*1e9)|0;
   ground.fill(0); obj.fill(0); hp.fill(0); stdir.fill(-1); topo.fill(0);
   dirt.fill(0); dirtHp.fill(0); wfill.fill(0); gHp.fill(0); dig.fill(0); pit.fill(0); flood.fill(0); inv.dirt=0; scaf.fill(0); scafHit.fill(0);
+  fortId.fill(0); fdoor.fill(0); for(let t=1;t<=4;t++) fortStore[t].length=0; for(const k in fdc) delete fdc[k]; fortSeq=0;
   for(const ck in chests) delete chests[ck];
   for(let k=0;k<ZTOT;k++){ zInfo[k]={gen:false,zs:null,an:null,ri:null}; }
-  curZone=0; warpT=0; warpCd=0; bossPend=false;
+  curZone=0; warpT=0; warpCd=0; bossPend=false; dragonDead=false; giantDead=false; bossZone=11;
   genZone(0); zInfo[0].gen=true;
   inv.wood=inv.stone=inv.berry=inv.flower=inv.potion=inv.grass=inv.arrow=inv.iron=inv.ingot=inv.furnace=inv.torch=inv.bwood=inv.bstone=inv.mix=inv.stairs=inv.spike=inv.coal=inv.bullet=inv.ibullet=inv.meat=inv.cooked=inv.leather=inv.tnt=inv.farrow=inv.rocket=inv.rope=inv.dwood=inv.dstone=inv.diron=inv.bmetal=inv.mine=inv.goldraw=inv.gingot=inv.dirt=inv.scaf=inv.slime=inv.box=inv.turret=0;
-  inv.fbomb=0; for(const k in dur) delete dur[k]; for(const k in armDur) delete armDur[k];
+  inv.fbomb=0; inv.fort1=inv.fort2=inv.fort3=inv.fort4=0; for(const k in dur) delete dur[k]; for(const k in armDur) delete armDur[k];
   wear.hat=wear.shirt=wear.pants=wear.boots=0; bootsHave=[0,0,0,0,0]; autoBack.clear(); seenGold=false; gotGoldRaw=false;
   tools.axe=tools.pick=tools.sword=tools.saxe=tools.spick=tools.ssword=false;
   tools.bow=tools.gun=tools.rpg=tools.spear=tools.sspear=tools.ispear=false;
@@ -544,7 +571,7 @@ function surf0(x,y){
   const i=ty*W+tx;
   if(ground[i]===0) return 0;
   const o=obj[i];
-  if(topo[i]===9) return NaN;
+  if(topo[i]===9||topo[i]===34) return NaN;
   if(o===1) return 0;
   if(o===2||o===5||o===6||o===8||o===28||o===9||o===33||o===34||o===29||o===19||o===20||o===21) return NaN;
   if(o===30||o===31||o===32) return 3;
@@ -695,7 +722,7 @@ function zSurf(x,y,big){
   if(o===1||o===3) return planted[i]?NaN:0;
   if(o===2||o===8||o===20||o===28) return 0;
   if(o===5||o===6||o===9||o===33||o===34||o===19||o===21||o===22||o===23||o===24||o===29) return NaN;
-  if(topo[i]===9) return NaN;
+  if(topo[i]===9||topo[i]===34) return NaN;
   let v=surf0(x,y);
   if(!(v===v)) return NaN;
   v+=dirt[i]-pit[i];
@@ -724,7 +751,7 @@ function say(t,ms){
 const tools={shovel:false,axe:false,pick:false,sword:false,saxe:false,spick:false,ssword:false,bow:false,shirt:false,pants:false,iaxe:false,ipick:false,isword:false,ishirt:false,ipants:false,gun:false,gspear:false,gsword:false,gpick:false};
 const panel=document.getElementById('panel'), ptitle=document.getElementById('ptitle'), pbody=document.getElementById('pbody');
 let panelOpen=null;
-const ITEMS=[['fbomb','🌋','ระเบิดไฟ'],['dirt','🟫','ดิน'],['wood','🪵','ไม้'],['stone','🪨','หิน'],['berry','🍓','เบอร์รี่'],['flower','🌸','ดอกไม้'],['potion','🧪','ยารักษา'],['grass','🌿','หญ้า'],['arrow','➶','ลูกธนู'],['iron','🟠','เหล็กดิบ'],['ingot','🔩','แท่งเหล็ก'],['furnace','🔥','เตาเผา'],['torch','🕯️','คบเพลิง'],['bwood','🟫','บล็อกไม้'],['bstone','⬜','บล็อกหิน'],['mix','🥗','อาหารผสม'],['stairs','🪜','บันได'],['spike','🔱','ไม้แหลม'],['scaf','🥢','นั่งร้าน'],['slime','🟢','เมือกสไลม์'],['coal','⚫','ถ่านหิน'],['bullet','🔸','กระสุน'],['ibullet','🔹','กระสุนเหล็ก'],['meat','🥩','เนื้อดิบ'],['cooked','🍖','เนื้อย่าง'],['leather','🟤','หนัง'],['tnt','💣','TNT'],['rope','🪢','เชือก'],['goldraw','🟡','ทองดิบ'],['gingot','🥇','แท่งทอง'],['dwood','🚪','ประตูไม้'],['dstone','🚪','ประตูหิน'],['diron','🚪','ประตูเหล็ก'],['bmetal','🟦','บล็อกเหล็ก'],['mine','💥','กับดักระเบิด'],['rocket','🧨','จรวด'],['farrow','☄️','ลูกธนูไฟ'],['box','📦','กล่องเก็บของ'],['turret','🏹','ป้อมยิงอัตโนมัติ']];
+const ITEMS=[['fbomb','🌋','ระเบิดไฟ'],['dirt','🟫','ดิน'],['wood','🪵','ไม้'],['stone','🪨','หิน'],['berry','🍓','เบอร์รี่'],['flower','🌸','ดอกไม้'],['potion','🧪','ยารักษา'],['grass','🌿','หญ้า'],['arrow','➶','ลูกธนู'],['iron','🟠','เหล็กดิบ'],['ingot','🔩','แท่งเหล็ก'],['furnace','🔥','เตาเผา'],['torch','🕯️','คบเพลิง'],['bwood','🟫','บล็อกไม้'],['bstone','⬜','บล็อกหิน'],['mix','🥗','อาหารผสม'],['stairs','🪜','บันได'],['spike','🔱','ไม้แหลม'],['scaf','🥢','นั่งร้าน'],['slime','🟢','เมือกสไลม์'],['coal','⚫','ถ่านหิน'],['bullet','🔸','กระสุน'],['ibullet','🔹','กระสุนเหล็ก'],['meat','🥩','เนื้อดิบ'],['cooked','🍖','เนื้อย่าง'],['leather','🟤','หนัง'],['tnt','💣','TNT'],['rope','🪢','เชือก'],['goldraw','🟡','ทองดิบ'],['gingot','🥇','แท่งทอง'],['dwood','🚪','ประตูไม้'],['dstone','🚪','ประตูหิน'],['diron','🚪','ประตูเหล็ก'],['bmetal','🟦','บล็อกเหล็ก'],['mine','💥','กับดักระเบิด'],['rocket','🧨','จรวด'],['farrow','☄️','ลูกธนูไฟ'],['box','📦','กล่องเก็บของ'],['turret','🏹','ป้อมยิงอัตโนมัติ'],['fort1','🏰','ป้อมปราการไม้'],['fort2','🏰','ป้อมปราการหิน'],['fort3','🏰','ป้อมปราการเหล็ก'],['fort4','🏰','ป้อมปราการทอง']];
 const ICON={fbomb:'🌋',slime:'🟢',scaf:'🥢',dirt:'🟤',shovel:'🪏',wood:'🪵',stone:'🪨',berry:'🍓',flower:'🌸',potion:'🧪',grass:'🌿',arrow:'➶',bow:'🏹',axe:'🪓',pick:'⛏️',sword:'🗡️',saxe:'🪓',spick:'⛏️',ssword:'🗡️',iaxe:'🪓',ipick:'⛏️',isword:'🗡️',iron:'🟠',ingot:'🔩',furnace:'🔥',torch:'🕯️',bwood:'🟫',bstone:'⬜',mix:'🥗',stairs:'🪜',spike:'🔱',gun:'🔫',m16:'🔫',ibow:'🏹',gbow:'🏹',bullet:'🔸',ibullet:'🔹',coal:'⚫',spear:'🥢',sspear:'🥢',ispear:'🥢',rpg:'🚀',rocket:'🧨',meat:'🥩',cooked:'🍖',leather:'🟤',tnt:'💣',rope:'🪢',goldraw:'🟡',gingot:'🥇',gpick:'⛏️',gsword:'🗡️',gspear:'🥢',dwood:'🚪',dstone:'🚪',diron:'🚪',bmetal:'🟦',mine:'💥',farrow:'☄️',box:'📦',turret:'🏹'};
 const TIER={shovel:'ไม้',axe:'ไม้',pick:'ไม้',sword:'ไม้',saxe:'หิน',spick:'หิน',ssword:'หิน',bow:'ไม้',ibow:'เหล็ก',gbow:'ทอง',m16:'ทอง',iaxe:'เหล็ก',ipick:'เหล็ก',isword:'เหล็ก',gun:'เหล็ก',spear:'ไม้',sspear:'หิน',ispear:'เหล็ก',rpg:'เหล็ก',gpick:'ทอง',gsword:'ทอง',gspear:'ทอง'};
 
@@ -1160,7 +1187,11 @@ const RECIPES=[
   {id:'bwood',icon:'🟫',name:'บล็อกไม้',desc:'ไม้ 2 = 1 อัน วางเป็นกำแพง เลือด 60 (ซ้อน 2 ชั้น 120 ซ้อน 3 ชั้น 180)',cost:{wood:2},item:true},
   {id:'bstone',icon:'⬜',name:'บล็อกหิน',desc:'หิน 2 = 1 อัน วางเป็นกำแพง เลือด 90 (ซ้อน 2 ชั้น 180 ซ้อน 3 ชั้น 270) ต้องใช้พิกเกิล',cost:{stone:2},stone:true,item:true},
   {id:'furnace',icon:'🔥',name:'เตาเผา',desc:'วางลงพื้น หันหน้าไปกดตีเพื่อเผาเหล็ก ของที่เผาเสร็จจะตกลงพื้นข้างเตา',cost:{stone:8},stone:true,item:true},
-  {id:'turret',icon:'🏹',name:'ป้อมยิงอัตโนมัติ',desc:'วางลงพื้น ยิงธนูใส่ศัตรูเองทุก 1.5 วิ แรง 4 ระยะ 8 ช่อง ยิงไม่จำกัด ไม่กินลูกธนู เลือด 30 ใช้ธนู 1 อัน (ธนูที่อ่อนสุดที่มี)',cost:{rope:10,bwood:10,wood:10,arrow:50},item:true,bowNeed:true},
+  {id:'fort1',icon:'🏰',name:'ป้อมปราการไม้',desc:'บล็อกไม้ 23 + ป้อมยิง 4 + บันได 2 + ประตูไม้ 1 + ไม้แหลม 19 วางเป็นป้อม 4x4 สูง 2 ชั้น เลือดรวม 1,500 ยิงมุมละ 1 ตัว ตีที่ประตูเพื่อเก็บกลับ',cost:{bwood:23,turret:4,stairs:2,dwood:1,spike:19},item:true},
+  {id:'fort2',icon:'🏰',name:'ป้อมปราการหิน',desc:'อัปเกรดจากป้อมไม้ + บล็อกหิน 23 + ป้อมยิง 4 เลือด 3,000 ป้อมยิงแรง x2 เพิ่มป้อมยิงผนังข้าง',cost:{fort1:1,bstone:23,turret:4},stone:true,item:true},
+  {id:'fort3',icon:'🏰',name:'ป้อมปราการเหล็ก',desc:'อัปเกรดจากป้อมหิน + บล็อกเหล็ก 23 + ป้อมยิง 4 เลือด 6,000 ป้อมยิงแรง x4',cost:{fort2:1,bmetal:23,turret:4},iron:true,item:true},
+  {id:'fort4',icon:'🏰',name:'ป้อมปราการทอง',desc:'อัปเกรดจากป้อมเหล็ก + แท่งทอง 23 + ป้อมยิง 4 เลือด 12,000 ป้อมยิงแรง x8',cost:{fort3:1,gingot:23,turret:4},gold:true,item:true},
+  {id:'turret',icon:'🏹',name:'ป้อมยิงอัตโนมัติ',desc:'วางลงพื้นหรือบนบล็อก ยิงธนูใส่ศัตรูเองทุก 1.5 วิ แรง 4 ระยะ 8 ช่อง ยิงไม่จำกัด ไม่กินลูกธนู เลือด 30 ใช้ธนู 1 อัน (ธนูที่อ่อนสุดที่มี)',cost:{rope:10,bwood:10,wood:10,arrow:50},item:true,bowNeed:true},
   {id:'box',icon:'📦',name:'กล่องเก็บของ',desc:'วางลงพื้น หันหน้าไปกดตีเพื่อเปิด ใส่และหยิบของได้ ใครก็เปิดได้',cost:{wood:6},item:true},
   {id:'iaxe',icon:'🪓',name:'ขวานเหล็ก',desc:'โค่นต้นไม้ได้ 1 ครั้ง',cost:{ingot:3,wood:2},iron:true},
   {id:'ipick',icon:'⛏️',name:'พิกเกิลเหล็ก',desc:'ขุดหิน 1 ครั้ง ขุดเหล็ก 2 ครั้ง',cost:{ingot:3,wood:2},iron:true},
@@ -1182,7 +1213,7 @@ function renderPanel(){
       const n=inv[it[0]];
       if(!n) continue;
       shown++;
-      gh+='<div class="cell'+(hot.indexOf(it[0])>=0?' in':'')+'" data-put="'+it[0]+'"><div class="ic">'+IC(it[0])+'</div><div class="nm">'+it[2]+'</div><div class="ct">× '+n+'</div><div style="display:flex;gap:3px;margin-top:3px"><span data-drop="'+it[0]+'|1" style="flex:1;font-size:10px;background:#8a5a2b;color:#fff;border-radius:4px;padding:2px 0;text-align:center">ทิ้ง 1</span><span data-drop="'+it[0]+'|all" style="flex:1;font-size:10px;background:#a23b2a;color:#fff;border-radius:4px;padding:2px 0;text-align:center">ทิ้งหมด</span></div></div>';
+      gh+='<div class="cell'+(hot.indexOf(it[0])>=0?' in':'')+'" data-put="'+it[0]+'"><div class="ic">'+IC(it[0])+'</div><div class="nm">'+fortLbl(it[0],it[2])+'</div><div class="ct">× '+n+'</div><div style="display:flex;gap:3px;margin-top:3px"><span data-drop="'+it[0]+'|1" style="flex:1;font-size:10px;background:#8a5a2b;color:#fff;border-radius:4px;padding:2px 0;text-align:center">ทิ้ง 1</span><span data-drop="'+it[0]+'|all" style="flex:1;font-size:10px;background:#a23b2a;color:#fff;border-radius:4px;padding:2px 0;text-align:center">ทิ้งหมด</span></div></div>';
     }
     h+=shown?('<div class="grid">'+gh+'</div>'):'<div class="row dim">ยังไม่มีของ ไปเก็บของก่อน</div>';
     h+='<div class="sub">เครื่องมือ</div>';
@@ -1632,6 +1663,8 @@ function craft(id){
   if(!r||(!r.item&&!r.worn&&(tools[id]||higherOwned(id)))||!canCraft(r)||(r.stone&&!seenStone)||(r.iron&&!seenIron)||(r.gold&&!seenGold)||!reqOk(r)) return;
   for(const k in r.cost) inv[k]-=r.cost[k];
   if(r.bowNeed){ const bb=ownBow(); if(bb){ tools[bb]=false; delete dur[bb]; warnedD[bb]=false; for(let k=0;k<9;k++) if(hot[k]===bb) hot[k]=null; } }
+  if(r.id.slice(0,4)==='fort'&&+r.id[4]>=2){ const st=fortStore[+r.id[4]-1]; if(st.length) st.pop(); }
+  fortTrim();
   if(r.item){ inv[r.id]+=(r.gives||1); say('ทำ'+r.name+'แล้ว (มี '+inv[r.id]+') อยู่ในกระเป๋า',2200); }
   else if(r.worn){ wear[r.slot]=r.tier; delete armDur[r.slot]; warnedD[r.slot]=false; if(r.slot==='boots') bootsHave[r.tier]=1; say('ทำ'+r.name+'แล้ว สวมให้อัตโนมัติ เกราะรวม -'+Math.round(armorRaw()*100)+'%',2600); drawBars(); }
   else {
@@ -1729,15 +1762,16 @@ function attack(){
   if(held()==='fbomb'){ throwFbomb(); return; }
   const A=aim(player.dx,player.dy);
   const o=(A.has&&!scaf[A.y*W+A.x])?obj[A.y*W+A.x]:0;
+  const FA=A.has&&fortId[A.y*W+A.x]>0;
   if(o===9){ openFurnace(A.x,A.y); cool=.3; return; }
   if(o===33){ openBox(A.x,A.y); cool=.3; return; }
   if(o===21){ igniteTnt(A.y*W+A.x,3); cool=.3; return; }
   if(A.has&&topo[A.y*W+A.x]===9){ openFurnace(A.x,A.y); cool=.3; return; }
-  if((o===25||o===26||o===32)&&!((o===25||o===26)&&stdir[A.y*W+A.x]>=0)&&topo[A.y*W+A.x]!==10){ say('บล็อกเหล็กทำลายไม่ได้',1500); cool=.4; return; }
+  if(!FA&&(o===25||o===26||o===32)&&!((o===25||o===26)&&stdir[A.y*W+A.x]>=0)&&topo[A.y*W+A.x]!==10&&topo[A.y*W+A.x]!==34){ say('บล็อกเหล็กทำลายไม่ได้',1500); cool=.4; return; }
   if((toolKind(held())==='sword'||toolKind(held())==='spear')&&A.has&&o&&o!==29&&(destructible(A.y*W+A.x)||(o!==3&&o!==4&&o!==7))) say('ดาบและหอกตีได้เฉพาะสัตว์ ซอมบี้ ชนเผ่า หญ้า และเบอร์รี่',2200);
   const hd=held();
   const armed=!!TIER[hd];
-  if((o===2||o===12||o===16||o===31||o===23||o===24)&&!((o===12||o===16)&&A.has&&stdir[A.y*W+A.x]>=0)&&toolKind(hd)!=='pick'&&toolKind(hd)!=='sword'&&toolKind(hd)!=='spear'){ say('ต้องมีพิกเกิลถึงจะตีหินได้',2000); cool=.6; return; }
+  if(!FA&&(o===2||o===12||o===16||o===31||o===23||o===24)&&!((o===12||o===16)&&A.has&&stdir[A.y*W+A.x]>=0)&&toolKind(hd)!=='pick'&&toolKind(hd)!=='sword'&&toolKind(hd)!=='spear'){ say('ต้องมีพิกเกิลถึงจะตีหินได้',2000); cool=.6; return; }
   if((o===8||o===20||o===28)&&toolKind(hd)!=='sword'&&toolKind(hd)!=='spear'&&!(toolKind(hd)==='pick'&&tierOf(hd)>=2)){ say('ต้องใช้พิกเกิลหินขึ้นไปถึงจะขุดแร่ได้',2200); cool=.6; return; }
   let d=armed?.385:.3;
   player.swDur=d;
@@ -1802,8 +1836,8 @@ function resolveHit0(){
     if(o===9||o===33||o===21||topo[ty*W+tx]===9) continue;
     if((sword||spear)&&(destructible(ty*W+tx)||o===25||o===26||o===32)) continue;
     if((sword||spear)&&o!==3&&o!==4&&o!==7) continue;
-    if((o===25||o===26||o===32)&&!((o===25||o===26)&&stdir[ty*W+tx]>=0)&&topo[ty*W+tx]!==10) continue;
-    if((o===2||o===12||o===16||o===31||o===23||o===24)&&!((o===12||o===16)&&stdir[ty*W+tx]>=0)&&toolKind(held())!=='pick') continue;
+    if(!fortId[ty*W+tx]&&(o===25||o===26||o===32)&&!((o===25||o===26)&&stdir[ty*W+tx]>=0)&&topo[ty*W+tx]!==10&&topo[ty*W+tx]!==34) continue;
+    if(!fortId[ty*W+tx]&&(o===2||o===12||o===16||o===31||o===23||o===24)&&!((o===12||o===16)&&stdir[ty*W+tx]>=0)&&toolKind(held())!=='pick') continue;
     if((o===8||o===20||o===28)&&!(toolKind(held())==='pick'&&tierOf(held())>=2)) continue;
     usedObj=true; hit(tx,ty);
   }
@@ -1813,6 +1847,7 @@ function place(){
   if(dead||panelOpen||cool>0||player.rl) return;
   const h=held();
   if(h==='fbomb'){ throwFbomb(); return; }
+  if(h&&h.slice(0,4)==='fort'){ placeFort(h); return; }
   const PL={turret:34,box:33,dwood:22,dstone:23,diron:24,bmetal:25,mine:27,tnt:21,furnace:9,torch:10,bwood:11,bstone:12,berry:13,flower:14,wood:17,stairs:18,spike:19};
   if(h==='stone'){ say('หินดิบวางไม่ได้ ต้องคราฟเป็นบล็อกก่อน',2200); return; }
   if(h==='scaf'){
@@ -1851,16 +1886,17 @@ function place(){
   const f=frontTile();
   if(f.x<0||f.y<0||f.x>=W||f.y>=H) return;
   const i=f.y*W+f.x;
+  if(fortId[i]){ fortRepair(i,h); return; }
   if(ground[i]===0){ say('วางบนน้ำไม่ได้',1400); return; }
   if(pit[i]){ say('ช่องนี้เป็นหลุม ถมดินก่อน',1600); return; }
   if(scaf[i]>0&&h!=='bwood'&&h!=='bstone'&&h!=='bmetal'){ say('ช่องนี้มีนั่งร้านอยู่ วางทับได้เฉพาะบล็อก',2000); return; }
   const isBlk=(o)=>(o===11||o===12||o===15||o===16||o===25||o===26||o===30||o===31||o===32);
-  if((h==='torch'||h==='furnace')&&isBlk(obj[i])){
+  if((h==='torch'||h==='furnace'||h==='turret')&&isBlk(obj[i])){
     if(stdir[i]>=0){ say('บล็อกนี้มีบันไดอยู่ เก็บบันไดก่อน',1800); return; }
     if(topo[i]){ say('บนบล็อกนี้มีของอยู่แล้ว',1500); return; }
-    cool=.25; inv[h]--; topo[i]=(h==='torch')?10:9;
+    cool=.25; inv[h]--; topo[i]=(h==='torch')?10:(h==='turret'?34:9);
     if(h==='furnace') furnaces[i]={q:0,t:0};
-    burst((f.x+.5)*T,(f.y+.5)*T,h==='torch'?'#ffb347':'#8b9096',6); updateHud(); return;
+    burst((f.x+.5)*T,(f.y+.5)*T,h==='torch'?'#ffb347':(h==='turret'?'#d6a665':'#8b9096'),6); updateHud(); return;
   }
   if(topo[i]&&(h==='stairs'||h==='bwood'||h==='bstone'||h==='bmetal')){ say('มีของอยู่บนบล็อกนี้ เก็บของด้านบนก่อน',2000); return; }
   if(h==='stairs'){
@@ -1909,6 +1945,7 @@ const regen={}, dreg={};
 const sprouts={}, planted={};
 function destructible(i){
   const o=obj[i];
+  if(fortId[i]&&o) return true;
   if(!o&&dirt[i]>0) return true;
   return o===5||o===6||o===9||o===33||o===34||o===10||o===11||o===12||o===13||o===14||o===15||o===16||o===30||o===31||o===17||o===18||o===19||o===21||o===22||o===23||o===24||((o===1||o===3||o===4)&&!!planted[i]);
 }
@@ -1916,13 +1953,14 @@ function clearTop(i){
   const t=topo[i]; if(!t) return;
   topo[i]=0;
   if(t===10) inv.torch++;
+  else if(t===34) inv.turret++;
   else { inv.furnace++; const f=furnaces[i]; if(f){ inv.iron+=f.q; inv.goldraw+=(f.g||0); inv.meat+=(f.m||0); inv.wood+=2*(f.w||0); } delete furnaces[i]; if(curFurn===i&&panelOpen==='furnace'){ curFurn=-1; closePanel(); } }
   updateHud();
 }
 function destroyObj(i){
   const o=obj[i], tx=i%W, ty=(i-tx)/W;
   clearTop(i);
-  obj[i]=0; hp[i]=0; stdir[i]=-1;
+  obj[i]=0; hp[i]=0; stdir[i]=-1; fortId[i]=0;
   if(o===33){ boxSpill(i); if(curBox===i&&panelOpen==='box'){ curBox=-1; closePanel(); } }
   delete furnaces[i]; delete sprouts[i]; delete planted[i]; delete regen[i];
   burst((tx+.5)*T,(ty+.5)*T,(o===11||o===15||o===30||o===19||o===5)?'#b07a3c':(o===13||o===14||o===17||o===3||o===4||o===1)?'#58b04a':(o===10?'#ffb347':(o===18?'#b87f46':'#8b9096')),8);
@@ -2003,6 +2041,7 @@ function dirtHit(i,n,drop){
 }
 function damageObj(i,n){
   const o0=obj[i];
+  if(fortId[i]&&o0){ fortDamage(i,n); return; }
   if(o0===25||o0===26||o0===32||o0===29) return;
   if(!o0){ if(dirt[i]) dirtHit(i,n,false); return; }
   hp[i]=Math.max(0,hp[i]-n);
@@ -2079,8 +2118,10 @@ function tickRegen(dt){
 }
 function hit(tx,ty){
   const i=ty*W+tx, o=obj[i];
+  if(fortId[i]&&o){ fortHit(tx,ty); return; }
   const inv=dropProxy(tx+.5,ty+.5), popup=function(){};
   const cx=(tx+.5)*T, cy=(ty+.5)*T;
+  if(topo[i]===34){ topo[i]=0; inv.turret++; popup(cx,cy-10,'+1 ป้อมยิง'); burst(cx,cy,'#d6a665',6); updateHud(); return; }
   if(topo[i]===10){ topo[i]=0; inv.torch++; popup(cx,cy-10,'+1 คบเพลิง'); burst(cx,cy,'#ffb347',6); updateHud(); return; }
   if((o===11||o===12||o===25||o===15||o===16||o===26)&&stdir[i]>=0){ stdir[i]=-1; inv.stairs++; popup(cx,cy-10,'+1 บันได'); burst(cx,cy,'#d6a665',6); updateHud(); return; }
   if(o===25||o===26||o===32||o===29) return;
@@ -2816,7 +2857,7 @@ function boomAt(i,chain){
     }
   for(let k=zombies.length-1;k>=0;k--){
     const z=zombies[k];
-    if(z.fading||Math.hypot(z.x-cx,z.y-cy)>R) continue;
+    if(z.fading||z.dragon||Math.hypot(z.x-cx,z.y-cy)>R) continue;
     z.hp-=160; z.flash=.15; popup(z.x*T,z.y*T-14,'-160');
     if(z.hp<=0) zKill(z); else zHit(z);
   }
@@ -2850,10 +2891,11 @@ function tickTnt(dt){
     if(tnts[k]<=0) explodeTnt(i);
   }
 }
-let regrowT=0, regrowInit={2:0,20:0,8:0,28:0};
+let regrowT=0, regrowInit={1:0,2:0,3:0,4:0,7:0,8:0,20:0,28:0};
+const RG_T=[1,2,3,4,7,8,20,28];
 function countNatural(){
-  const c={2:0,20:0,8:0,28:0}, ZO=zOrg(curZone);
-  for(let y=ZO[1];y<ZO[1]+ZSZ;y++) for(let x=ZO[0];x<ZO[0]+ZSZ;x++){ const o=obj[y*W+x]; if(o===2||o===20||o===8||o===28) c[o]++; }
+  const c={1:0,2:0,3:0,4:0,7:0,8:0,20:0,28:0}, ZO=zOrg(curZone);
+  for(let y=ZO[1];y<ZO[1]+ZSZ;y++) for(let x=ZO[0];x<ZO[0]+ZSZ;x++){ const o=obj[y*W+x]; if(c[o]!==undefined) c[o]++; }
   return c;
 }
 function tickRegrow(dt){
@@ -2861,23 +2903,26 @@ function tickRegrow(dt){
   regrowT+=dt;
   if(regrowT<30) return;
   regrowT=0;
-  const c=countNatural();
-  let types=[];
-  for(const t of [2,2,2,20,8]) if(c[t]<regrowInit[t]) types.push(t);
-  if(c[28]<regrowInit[28]&&Math.random()<.4) types.push(28);
-  if(!types.length) return;
-  const t=types[Math.floor(Math.random()*types.length)];
-  for(let n=0;n<60;n++){
-    const ZO=zOrg(curZone), x=ZO[0]+Math.floor(Math.random()*ZSZ), y=ZO[1]+Math.floor(Math.random()*ZSZ), i=y*W+x;
-    if(ground[i]!==2||obj[i]!==0||dirt[i]||pit[i]) continue;
-    if(Math.hypot(x+.5-player.x,y+.5-player.y)<8) continue;
-    if(lit(x+.5,y+.5)) continue;
-    let bad=false;
-    for(const z of zombies) if(Math.hypot(z.x-x-.5,z.y-y-.5)<1.2) bad=true;
-    for(const a of animals) if(Math.hypot(a.x-x-.5,a.y-y-.5)<1.2) bad=true;
-    if(bad) continue;
-    obj[i]=t; hp[i]=HP[t]; stdir[i]=-1;
-    return;
+  const c=countNatural(), ZO=zOrg(curZone);
+  for(let n=0;n<5;n++){
+    let tot=0; const ws=[];
+    for(const t of RG_T){ const cap=regrowInit[t]|0; if(c[t]<cap){ ws.push([t,cap]); tot+=cap; } }
+    if(!tot) return;
+    let r=Math.random()*tot, t=ws[0][0];
+    for(const w of ws){ r-=w[1]; if(r<=0){ t=w[0]; break; } }
+    for(let q=0;q<60;q++){
+      const x=ZO[0]+Math.floor(Math.random()*ZSZ), y=ZO[1]+Math.floor(Math.random()*ZSZ), i=y*W+x;
+      if(ground[i]!==2||obj[i]!==0||dirt[i]||pit[i]||topo[i]||scaf[i]>0) continue;
+      if(Math.hypot(x+.5-player.x,y+.5-player.y)<8) continue;
+      if(zoneLand(curZone,x+.5,y+.5,5)) continue;
+      if(lit(x+.5,y+.5)) continue;
+      let bad=false;
+      for(const z of zombies) if(Math.hypot(z.x-x-.5,z.y-y-.5)<1.2) bad=true;
+      for(const a of animals) if(Math.hypot(a.x-x-.5,a.y-y-.5)<1.2) bad=true;
+      if(bad) continue;
+      obj[i]=t; hp[i]=HP[t]; stdir[i]=-1; c[t]++;
+      break;
+    }
   }
 }
 let animalT=0;
@@ -3013,7 +3058,7 @@ function darkness(){
   return 1-(t-e)/12;
 }
 function startNight(){
-  nightLeft=0; startScNight(); placeHm(); if(dayNum%3===0) startWave();
+  nightLeft=0; startScNight(); if(curZone>=4) placeHm(); if(dayNum%3===0) startWave();
   sayAll('🌙 กลางคืนมาแล้ว ซอมบี้และอัศวินไร้หัวออกมาแล้ว ระวัง',3200);
 }
 function dawnFade(){
@@ -3037,16 +3082,16 @@ function dayMul(){ return 1.5*(1+0.01*Math.max(0,dayNum-1))*zoneMul(); }
 function waveSize(){ return Math.round(0.8*(30+5*Math.max(0,Math.floor(dayNum/3)-1))); }
 function mkWv(kind,x,y){
   const k=Math.min(dayNum,4)-1, hpz=Math.round((10+3*k)*1.4);
-  const boom=kind==='b', skel=kind==='s', big=kind==='g';
-  let hb=skel?8:big?112:(boom?Math.max(4,Math.round(hpz*.6)):hpz);
+  const boom=kind==='b', skel=kind==='s', big=kind==='g', poi=kind==='p';
+  let hb=skel?8:big?112:(poi?Math.max(4,Math.round(hpz*.8)):(boom?Math.max(4,Math.round(hpz*.6)):hpz));
   hb=Math.max(1,Math.round(hb*dayMul()));
-  return {x:x,y:y,hp:hb,maxhp:hb,speed:big?1.5:2.5*(boom?1.1:1),big:big,skel:skel,aoeT:0,burn:0,slamT:0,
+  return {x:x,y:y,hp:hb,maxhp:hb,speed:big?1.5:(poi?2.1:2.5*(boom?1.1:1)),poi:poi,pcd:.3,pw:0,big:big,skel:skel,aoeT:0,burn:0,slamT:0,
     cd:.3,t:Math.random()*10,flash:0,fx:0,fy:1,fade:1,fading:false,side:Math.random()<.5?1:-1,stuck:0,boom:boom,fuse:-1,wv:true};
 }
 function startWave(){
   const n=waveSize(); let got=0;
   for(let q=0;q<n;q++){
-    const r0=Math.random(), kind=r0<.1?'g':(r0<.3?'b':(r0<.45?'s':'n'));
+    const kind=scPickKind();
     const L=mpPlayers(), pq=L.length?L[q%L.length]:{x:player.x,y:player.y,z:player.z||0,peer:null};
     const okw=withPos(pq,function(){
       for(let tr=0;tr<60;tr++){
@@ -3385,6 +3430,8 @@ function zombieDrop(z){
 function zKill(z){
   if(mp.gst){ if(z.id) gKZ.push(z.id); const k0=zombies.indexOf(z); if(k0>=0) zombies.splice(k0,1); burst(z.x*T,z.y*T,'#3a6a3a',10); return; }
   const k=zombies.indexOf(z); if(k>=0) zombies.splice(k,1);
+  if(z.dragon){ dragonKilled(z); return; }
+  if(z.giant){ giantKilled(z); return; }
   if(z.boss){ bossKilled(z); return; }
   if(z.hm){ hmKilled(z); return; }
   if(z.sl){ slimeKilled(z); return; }
@@ -3512,6 +3559,8 @@ function tickWorld0(dt){
     { const wi=Math.floor(z.y)*W+Math.floor(z.x); z.wm=(wi>=0&&wi<W*H&&ground[wi]===0)?.5:1; }
     const dx=player.x-z.x, dy=player.y-z.y, d=Math.hypot(dx,dy)||1;
     z.fx=dx/d; z.fy=dy/d;
+    if(z.dragon){ if(z.fading){ zombies.splice(i,1); continue; } dragonAI(z,dt); if(dead) return; continue; }
+    if(z.giant){ if(z.fading){ zombies.splice(i,1); continue; } if(giantAI(z,dt,d)) return; continue; }
     if(z.boss){ if(z.fading){ zombies.splice(i,1); continue; } if(bossAI(z,dt,d)) return; continue; }
     if(z.hm){ if(z.fading){ z.fade-=dt; if(z.fade<=0) zombies.splice(i,1); continue; } if(hmAI(z,dt,d)) return; continue; }
     if(z.sc) scAware(z,d);
@@ -3537,6 +3586,15 @@ function tickWorld0(dt){
         earrows.push({x:z.x,y:z.y,vx:z.fx*9,vy:z.fy*9,life:12/9});
       }
       continue;
+    }
+    if(z.poi){
+      if(z.pw>0){
+        z.pw-=dt;
+        if(z.pw<=0){ throwPoison(z,z.ptx,z.pty); z.pcd=PZ_CD; }
+        continue;
+      }
+      if(z.pcd>0) z.pcd-=dt;
+      if(z.pcd<=0&&!dead&&d<=PZ_RANGE&&d>=1.5&&!poisonBlocked(z.x,z.y,player.x,player.y)){ z.pw=.6; z.ptx=player.x; z.pty=player.y; continue; }
     }
     if(z.big){
       if(zombieBreak(z,dt)){ if(dead) return; continue; }
@@ -3586,7 +3644,7 @@ function hitZombies(sword,spear){
   const hw=(spear?.55:.65)+.2;
   for(let i=zombies.length-1;i>=0;i--){
     const z=zombies[i];
-    if(z.fading) continue;
+    if(z.fading||z.dragon) continue;
     let kbx=player.sdx, kby=player.sdy;
     if(sword){
       const s=semi(z.x,z.y); if(!s) continue;
@@ -3693,6 +3751,8 @@ function drawTribe(z){
   ctx.restore();
 }
 function drawZombie(z){
+  if(z.dragon){ drawDragon(z); return; }
+  if(z.giant){ drawGiant(z); return; }
   if(z.boss){ drawBoss(z); return; }
   if(z.hm){ drawHm(z); return; }
   if(z.sl){ drawSlime(z); return; }
@@ -3714,7 +3774,7 @@ function drawZombie(z){
   ctx.globalAlpha=Math.max(0,z.fade);
   ctx.fillStyle='rgba(0,0,0,.25)';
   ctx.beginPath(); ctx.ellipse(px,py+9,8,4,0,0,6.283); ctx.fill();
-  const cl=z.big?'#4f7a4a':bm?(red?'#ff4a3a':'#8dff6a'):'#6fa86a', cb2=bm?(red?'#ffffff':'#2f8a3a'):'#4a5a7a';
+  const cl=z.big?'#4f7a4a':z.poi?'#8cc63f':bm?(red?'#ff4a3a':'#8dff6a'):'#6fa86a', cb2=z.poi?'#5b2f86':bm?(red?'#ffffff':'#2f8a3a'):'#4a5a7a';
   ctx.strokeStyle=fl?'#fff':cl; ctx.lineWidth=3.5; ctx.lineCap='round';
   for(const sd of [-1,1]){
     ctx.beginPath(); ctx.moveTo(px+sd*5,py-1+bob);
@@ -3724,9 +3784,14 @@ function drawZombie(z){
     ctx.stroke();
   }
   ctx.fillStyle=fl?'#fff':cb2; ctx.fillRect(px-6,py-4+bob,12,13);
+  if(z.poi){
+    const pu=z.pw>0?1+.25*Math.sin(z.t*30):1;
+    ctx.fillStyle='#b6f05a'; ctx.beginPath(); ctx.arc(px,py+1+bob,3.6*pu,0,6.283); ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.7)'; ctx.beginPath(); ctx.arc(px-1,py+bob,1.1,0,6.283); ctx.fill();
+  }
   ctx.fillStyle=fl?'#fff':cl; ctx.beginPath(); ctx.arc(px,py-9+bob,7,0,6.283); ctx.fill();
   if(z.fy>-.4){
-    ctx.fillStyle=bm?'#111':'#c0171d';
+    ctx.fillStyle=bm?'#111':(z.poi?'#e6ff3a':'#c0171d');
     const sx=Math.abs(z.fx)<.4?0:(z.fx>0?3:-3);
     ctx.fillRect(px-4+sx,py-10+bob,2.5,2.5); ctx.fillRect(px+1.5+sx,py-10+bob,2.5,2.5);
   }
@@ -3822,15 +3887,504 @@ function drawBowBar(){
   }
 }
 
+/* ---------- ซอมบี้พ่นพิษ ---------- */
+const PZ_R=2.5, PZ_T=25, PZ_FADE=5, PZ_CD=30, PZ_RANGE=7, PZ_FLY=.5;
+let pzones=[], pbombs=[], poisonT=0, poiAcc=0, poiFx=0;
+function tileH2(tx,ty){
+  if(tx<0||ty<0||tx>=W||ty>=H) return 0;
+  const i=ty*W+tx, o=obj[i];
+  return (BLK[o]?BLK[o][0]:0)+dirt[i];
+}
+function poisonBlocked(x0,y0,x1,y1){
+  const dx=x1-x0, dy=y1-y0, n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/.4));
+  const sx=Math.floor(x0), sy=Math.floor(y0), ex=Math.floor(x1), ey=Math.floor(y1);
+  for(let q=1;q<n;q++){
+    const tx=Math.floor(x0+dx*q/n), ty=Math.floor(y0+dy*q/n);
+    if((tx===sx&&ty===sy)||(tx===ex&&ty===ey)) continue;
+    if(tileH2(tx,ty)>=2) return true;
+  }
+  return false;
+}
+function landPoison(x,y){
+  const tiles=new Set(), cx=Math.floor(x), cy=Math.floor(y);
+  for(let ty=cy-3;ty<=cy+3;ty++) for(let tx=cx-3;tx<=cx+3;tx++){
+    if(tx<0||ty<0||tx>=W||ty>=H) continue;
+    if(Math.hypot(tx+.5-x,ty+.5-y)>PZ_R) continue;
+    if(ground[ty*W+tx]===0||tileH2(tx,ty)>=2) continue;
+    if(poisonBlocked(x,y,tx+.5,ty+.5)) continue;
+    tiles.add(ty*W+tx);
+  }
+  pzones.push({x:x,y:y,t:PZ_T,tiles:tiles});
+}
+function throwPoison(z,tx,ty){
+  pbombs.push({x0:z.x,y0:z.y,x1:tx,y1:ty,t:0});
+  burst(z.x*T,z.y*T-10,'#8cd13a',6);
+  if(mp.role==='host') mpBcast({t:'pb',x0:+z.x.toFixed(2),y0:+z.y.toFixed(2),x1:+tx.toFixed(2),y1:+ty.toFixed(2)});
+}
+function tickPoison(dt){
+  for(let i=pbombs.length-1;i>=0;i--){
+    const b=pbombs[i]; b.t+=dt;
+    if(b.t>=PZ_FLY){ pbombs.splice(i,1); landPoison(b.x1,b.y1); burst(b.x1*T,b.y1*T,'#8cd13a',10); }
+  }
+  for(let i=pzones.length-1;i>=0;i--){ pzones[i].t-=dt; if(pzones[i].t<=0) pzones.splice(i,1); }
+  if(dead){ poisonT=0; poiAcc=0; return; }
+  const pi=Math.floor(player.y)*W+Math.floor(player.x);
+  if(!player.rl){ for(const z of pzones) if(z.tiles.has(pi)){ poisonT=3; break; } }
+  if(poisonT>0){
+    poisonT-=dt; poiAcc+=dt; poiFx-=dt;
+    if(poiFx<=0){ poiFx=.5; burst(player.x*T,player.y*T-10,'#8cd13a',2); }
+    if(poiAcc>=1){
+      poiAcc-=1; health-=1; hurtT=Math.max(hurtT,.12);
+      if(health<=0){ health=0; die(); return; }
+    }
+  } else poiAcc=0;
+}
+function drawPoisonZones(t){
+  for(const z of pzones){
+    const k=Math.min(1,z.t/PZ_FADE);
+    for(const i of z.tiles){
+      const tx=i%W, ty=(i-tx)/W, fl=Math.sin(t*3+tx*1.7+ty*2.3)*.5+.5;
+      ctx.fillStyle='rgba(110,200,40,'+((.26+.14*fl)*k).toFixed(3)+')';
+      ctx.fillRect(tx*T+1,ty*T+1,T-2,T-2);
+      ctx.fillStyle='rgba(200,255,120,'+((.18+.2*fl)*k).toFixed(3)+')';
+      const s=T*(.12+.16*fl)*k; ctx.fillRect(tx*T+T*.3-s/2+fl*6,ty*T+T*.6-s/2-fl*5,s,s);
+    }
+  }
+  for(const z of zombies){
+    if(!(z.pw>0)||!isFinite(z.ptx)) continue;
+    const a=.35+.3*Math.sin(t*25);
+    ctx.fillStyle='rgba(120,210,50,'+(a*.35).toFixed(3)+')'; ctx.beginPath(); ctx.arc(z.ptx*T,z.pty*T,PZ_R*T,0,6.283); ctx.fill();
+    ctx.strokeStyle='rgba(160,240,70,'+(a+.3).toFixed(3)+')'; ctx.lineWidth=2; ctx.stroke();
+  }
+}
+function drawPoisonFx(){
+  isoBase();
+  for(const b of pbombs){
+    const u=Math.min(1,b.t/PZ_FLY), bx=b.x0+(b.x1-b.x0)*u, by=b.y0+(b.y1-b.y0)*u;
+    isoBill(bx,by,Math.sin(Math.PI*u)*40+FOOT*KS);
+    ctx.fillStyle='#6fbf2a'; ctx.beginPath(); ctx.arc(bx*T,by*T-4,5,0,6.283); ctx.fill();
+    ctx.fillStyle='#d7ff8a'; ctx.beginPath(); ctx.arc(bx*T-1,by*T-5,2,0,6.283); ctx.fill();
+    isoBase();
+  }
+  if(poisonT>0&&!dead){
+    ctx.font='16px sans-serif'; ctx.textAlign='center'; ctx.fillText('☠️',sX(player.x,player.y),sY(player.x,player.y)-74);
+  }
+}
+
+/* ---------- ยักษ์ถือกระบอง (บอสโซน 8) ---------- */
+const GI_HP=3000, GI_SP=1.3, GI_DMG=12, GI_LEN=5, GI_WID=2, GI_WIND=.8, GI_SWING=.3, GI_CD=3;
+let giantDead=false, giantHome=null;
+function giantAlive(){ for(const z of zombies) if(z.giant) return z; return null; }
+function giantAny(){ const b=giantAlive(); if(b) return b; const s=zInfo[7].zs; if(s) for(const z of s) if(z.giant) return z; return null; }
+function mkGiant(x,y,hp){
+  const a=Math.random()*6.283;
+  return {x:x,y:y,z:0,hp:hp,maxhp:GI_HP,speed:GI_SP,big:false,skel:false,boom:false,fuse:-1,giant:true,aoeT:0,burn:0,slamT:0,
+    cd:3,t:Math.random()*10,flash:0,fx:Math.cos(a),fy:Math.sin(a),fade:1,fading:false,side:1,stuck:0,nx:0,aware:false,sus:0,alT:0,
+    bst:0,bt:0,bfx:Math.cos(a),bfy:Math.sin(a),mcd:0,lhp:hp,wt:0,wdx:0,wdy:0};
+}
+function placeGiant(){
+  for(let i=zombies.length-1;i>=0;i--) if(zombies[i].giant) zombies.splice(i,1);
+  let best=null;
+  for(let pass=0;pass<2&&!best;pass++){
+    const minD=pass===0?18:10;
+    for(let n=0;n<600;n++){
+      const ZO=zOrg(curZone), x=ZO[0]+4+Math.random()*(ZSZ-8), y=ZO[1]+4+Math.random()*(ZSZ-8);
+      if(Math.hypot(x-player.x,y-player.y)<minD) continue;
+      if(!spotOK(x,y)) continue;
+      best=[x,y]; break;
+    }
+  }
+  if(!best){ giantHome=null; return; }
+  giantHome=best; zombies.push(mkGiant(best[0],best[1],GI_HP));
+}
+function giantKilled(z){
+  burst(z.x*T,z.y*T,'#8fa07a',24);
+  addDrop('ingot',6,z.x,z.y); addDrop('coal',6,z.x,z.y);
+  seenIron=true; giantDead=true; shake.t=.4; shake.i=-1;
+  say('ฆ่ายักษ์ถือกระบองได้แล้ว! ของตกอยู่บนพื้น',3500);
+}
+function giantSmash(z){
+  shake.t=.3; shake.i=-1;
+  const fx=z.bfx, fy=z.bfy;
+  if(!mp.gst){
+    const done={};
+    for(let al=.5;al<=GI_LEN;al+=.5) for(let pp=-.75;pp<=.75;pp+=.75){
+      const x=Math.floor(z.x+fx*al-fy*pp), y=Math.floor(z.y+fy*al+fx*pp);
+      if(x<0||y<0||x>=W||y>=H) continue;
+      const i=y*W+x; if(done[i]) continue; done[i]=1;
+      if(obj[i]&&obj[i]!==7&&destructible(i)) damageObj(i,40);
+    }
+  }
+  if(dead) return false;
+  const qx=player.x-z.x, qy=player.y-z.y, al=qx*fx+qy*fy, pp=Math.abs(-qx*fy+qy*fx);
+  if(al>=.1&&al<=GI_LEN+.3&&pp<=GI_WID/2+.3&&Math.abs((player.z||0)-(z.z||0))<2){
+    const dm=GI_DMG*(1-armorRed());
+    health-=dm; hurtT=.4; shake.t=.35;
+    popup(player.x*T,player.y*T-16,'-'+dm.toFixed(1).replace('.0',''));
+    knockDir(fx,fy,1.3);
+    if(health<=0){ health=0; die(); return true; }
+  }
+  return false;
+}
+function giantAI(z,dt,d){
+  if(z.hp<z.lhp){ z.aware=true; z.sus=0; }
+  z.lhp=z.hp;
+  if(z.alT>0) z.alT-=dt;
+  const rx=player.x-z.x, ry=player.y-z.y, L=Math.hypot(rx,ry)||1, ux=rx/L, uy=ry/L;
+  if(dead){ z.aware=false; z.sus=0; if(z.bst!==0){ z.bst=0; z.mcd=GI_CD; } }
+  else if(!z.aware){
+    if(z.sus>0){
+      if(d>BOSS_SEE) z.sus=0;
+      else { z.sus-=dt; if(z.sus<=0){ z.sus=0; z.aware=true; z.alT=.8; } }
+    } else if(d<=BOSS_SEE) z.sus=BOSS_SUS;
+  }
+  else if(d>BOSS_LOSE){ z.aware=false; z.bst=0; }
+  if(z.mcd>0) z.mcd-=dt;
+  if(z.bst===0){
+    if(z.aware){
+      z.fx=ux; z.fy=uy; z.bfx=ux; z.bfy=uy;
+      if(d<=GI_LEN-.5&&z.mcd<=0&&Math.abs((player.z||0)-(z.z||0))<2){ z.bst=1; z.bt=GI_WIND; }
+      else if(d>2.2){ zNav(z,dt,d); moveZombie(z,z.fx*z.speed,z.fy*z.speed,dt); }
+    } else if(z.sus>0){
+      z.fx=ux; z.fy=uy; z.bfx=ux; z.bfy=uy;
+    } else {
+      z.wt-=dt;
+      if(z.wt<=0||z.stuck>.6){
+        z.wt=3+Math.random()*3; z.stuck=0;
+        let a=Math.random()*6.283;
+        if(giantHome&&Math.hypot(giantHome[0]-z.x,giantHome[1]-z.y)>12) a=Math.atan2(giantHome[1]-z.y,giantHome[0]-z.x);
+        z.wdx=Math.cos(a); z.wdy=Math.sin(a);
+      }
+      z.bfx=z.wdx; z.bfy=z.wdy; z.fx=z.wdx; z.fy=z.wdy;
+      moveZombie(z,z.wdx*z.speed*.5,z.wdy*z.speed*.5,dt);
+    }
+  } else if(z.bst===1){
+    z.bt-=dt;
+    if(z.bt<=0){ z.bst=2; z.bt=GI_SWING; if(giantSmash(z)) return true; }
+  } else {
+    z.bt-=dt;
+    if(z.bt<=0){ z.bst=0; z.mcd=GI_CD; }
+  }
+  return false;
+}
+function drawGiant(z){
+  const px=z.x*T, py=z.y*T, fl=z.flash>0, dir=((z.bfx-z.bfy)>=0)?1:-1;
+  const moving=(z.bst===0&&(z.aware||z.sus<=0)), bob=moving?Math.sin(z.t*5)*1.2:0, sw=moving?Math.sin(z.t*5)*2.5:0;
+  let a=.5;
+  if(z.bst===1){ const k=1-Math.max(0,z.bt)/GI_WIND; a=.5+(-2.6-.5)*k; }
+  else if(z.bst===2){ const k=1-Math.max(0,z.bt)/GI_SWING; a=-2.6+(1.5+2.6)*k; }
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(px,py+9,21,8,0,0,6.283); ctx.fill();
+  ctx.translate(px,py+9); ctx.scale(1.95,1.95); ctx.translate(-px,-(py+9));
+  const skin=fl?'#fff':'#8a9d78', dk=fl?'#fff':'#5e6f4e', cl=fl?'#fff':'#7a5232', cd=fl?'#fff':'#5a3a20';
+  ctx.fillStyle=dk; ctx.fillRect(px-6,py-2,5,10+sw*.3); ctx.fillRect(px+1,py-2,5,10-sw*.3);
+  ctx.fillStyle=cl; ctx.fillRect(px-8,py-17+bob,16,17);
+  ctx.fillStyle=cd; ctx.fillRect(px-8,py-5+bob,16,3);
+  ctx.fillStyle=skin; ctx.beginPath(); ctx.arc(px,py-23+bob,6.2,0,6.283); ctx.fill();
+  ctx.fillStyle=fl?'#fff':'#ffcf40'; ctx.beginPath(); ctx.arc(px+dir*2,py-24+bob,1.3,0,6.283); ctx.arc(px+dir*5,py-24+bob,1.1,0,6.283); ctx.fill();
+  ctx.fillStyle=fl?'#fff':'#3a2a1a'; ctx.fillRect(px+dir*1-2,py-20+bob,5,1.6);
+  const sx=px+dir*8, sy=py-15+bob, ex=sx+dir*Math.sin(a)*8, ey=sy+Math.cos(a)*8, cx2=ex+dir*Math.sin(a)*24, cy2=ey+Math.cos(a)*24;
+  ctx.strokeStyle=skin; ctx.lineWidth=4.5; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex,ey); ctx.stroke();
+  ctx.strokeStyle=fl?'#fff':'#8a5a2b'; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(ex,ey); ctx.lineTo(cx2,cy2); ctx.stroke();
+  ctx.fillStyle=fl?'#fff':'#6e4520'; ctx.beginPath(); ctx.arc(cx2,cy2,4.6,0,6.283); ctx.fill();
+  ctx.fillStyle=fl?'#fff':'#c9c9c9'; for(let k=0;k<3;k++){ ctx.fillRect(cx2+dir*Math.cos(a)*(k-1)*3-1,cy2-dir*Math.sin(a)*(k-1)*3-1,2,2); }
+  ctx.restore();
+  drawAlert(z,px,py-62);
+  if(z.hp<z.maxhp){ ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(px-22,py-54,44,5); ctx.fillStyle='#e0553a'; ctx.fillRect(px-22,py-54,44*Math.max(0,z.hp)/z.maxhp,5); }
+}
+function drawGiantGround(time){
+  for(const z of zombies){
+    if(!z.giant||z.bst===0||z.fading) continue;
+    const fx=z.bfx, fy=z.bfy, ox=z.x, oy=z.y, a=z.bst===2?.55:.22+.3*Math.min(1,1-Math.max(0,z.bt)/GI_WIND);
+    const p=[[.2,-1],[GI_LEN,-1],[GI_LEN,1],[.2,1]].map(c=>[(ox+fx*c[0]-fy*c[1])*T,(oy+fy*c[0]+fx*c[1])*T]);
+    ctx.fillStyle='rgba(255,70,40,'+a.toFixed(3)+')'; ctx.beginPath(); ctx.moveTo(p[0][0],p[0][1]); for(let k=1;k<4;k++) ctx.lineTo(p[k][0],p[k][1]); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle='rgba(255,170,60,'+(a+.3).toFixed(3)+')'; ctx.lineWidth=2; ctx.stroke();
+  }
+}
+function restoreGiant(b){
+  giantDead=!!(b&&b.dead);
+  if(b&&b.alive){
+    const z=mkGiant(+b.x,+b.y,Math.max(1,+b.hp||GI_HP));
+    if(curZone===7) zombies.push(z); else { zInfo[7].zs=[z]; zInfo[7].an=[]; }
+  }
+}
+
+/* ---------- มังกรบิน (บอสโซน 16) ---------- */
+const DR_HP=10000, DR_CD=4, DR_WIND=.8, DR_R=5;
+const dfire=[];
+function dragonAlive(){ for(const z of zombies) if(z.dragon) return z; return null; }
+function dragonAny(){ const b=dragonAlive(); if(b) return b; const s=zInfo[15].zs; if(s) for(const z of s) if(z.dragon) return z; return null; }
+function mkDragon(x,y,hp){
+  return {x:x,y:y,z:0,hp:hp,maxhp:DR_HP,speed:0,dragon:true,big:false,skel:false,boom:false,fuse:-1,aoeT:0,burn:0,slamT:0,
+    cd:9,t:Math.random()*10,flash:0,fx:1,fy:0,fade:1,fading:false,side:1,stuck:0,aware:true,aw:true,
+    th:Math.random()*6.283,ds:1,rr:6.5,dcd:DR_CD,dw:0};
+}
+function placeDragon(){
+  const ZO=zOrg(curZone);
+  zombies.push(mkDragon(ZO[0]+ZSZ/2+6,ZO[1]+ZSZ/2,DR_HP));
+}
+function dragonAI(z,dt){
+  if(dead) return;
+  z.th+=dt*.45*z.ds;
+  if(Math.random()<dt*.12) z.ds=-z.ds;
+  z.rr+=(6.5+1.5*Math.sin(z.t*.3)-z.rr)*Math.min(1,dt);
+  const ZO=zOrg(curZone);
+  let tx=player.x+Math.cos(z.th)*z.rr, ty=player.y+Math.sin(z.th)*z.rr;
+  tx=Math.max(ZO[0]+3,Math.min(ZO[0]+ZSZ-3,tx)); ty=Math.max(ZO[1]+3,Math.min(ZO[1]+ZSZ-3,ty));
+  const dx=tx-z.x, dy=ty-z.y, d=Math.hypot(dx,dy);
+  if(d>.05){ const sp=Math.min(6,d*2.5)*dt; z.x+=dx/d*Math.min(sp,d); z.y+=dy/d*Math.min(sp,d); }
+  z.dcd-=dt;
+  z.dw=(z.dcd>0&&z.dcd<DR_WIND)?z.dcd:0;
+  if(z.dcd<=0){ z.dcd=DR_CD; z.dw=0; dragonFire(z); }
+}
+function dragonFire(z){
+  const dx=player.x-z.x, dy=player.y-z.y, d0=Math.hypot(dx,dy)||1, base=Math.atan2(dy,dx), list=[];
+  const dist=Math.max(3,Math.min(12,d0));
+  const pat=Math.floor(Math.random()*4), cl=(v,m)=>Math.max(1,Math.min(m-1,v));
+  if(pat===0){
+    list.push([z.x,z.y,player.x,player.y,Math.max(.6,d0/6.5+.35),1]);
+  } else if(pat===1){
+    for(let k=0;k<7;k++){
+      const a=base+(k-3)*.1745;
+      list.push([z.x,z.y,cl(z.x+Math.cos(a)*dist,W),cl(z.y+Math.sin(a)*dist,H),dist/8+.25,0]);
+    }
+  } else if(pat===2){
+    const a0=Math.random()*6.283;
+    for(let k=0;k<12;k++){
+      const a=a0+k*6.2832/12, r=6+Math.random()*2;
+      list.push([z.x,z.y,cl(z.x+Math.cos(a)*r,W),cl(z.y+Math.sin(a)*r,H),r/8+.25,0,0]);
+    }
+    for(let k=0;k<12;k++){
+      const a=a0+(k+.5)*6.2832/12, r=9+Math.random()*2;
+      list.push([z.x,z.y,cl(z.x+Math.cos(a)*r,W),cl(z.y+Math.sin(a)*r,H),r/8+.25,0,.5]);
+    }
+  } else {
+    for(let k=0;k<12;k++){
+      const a=Math.random()*6.283, r=Math.sqrt(Math.random())*6, lx=cl(player.x+Math.cos(a)*r,W), ly=cl(player.y+Math.sin(a)*r,H);
+      list.push([z.x,z.y,lx,ly,Math.hypot(lx-z.x,ly-z.y)/8+.25,0]);
+    }
+  }
+  for(const e of list) dfire.push({x0:e[0],y0:e[1],x1:e[2],y1:e[3],dur:e[4],big:!!e[5],t:-(e[6]||0)});
+  burst(z.x*T,z.y*T-60,'#ffb347',10);
+  if(mp.role==='host') mpBcast({t:'df',b:list.map(e=>[+e[0].toFixed(2),+e[1].toFixed(2),+e[2].toFixed(2),+e[3].toFixed(2),+e[4].toFixed(2),e[5],e[6]||0])});
+}
+function fireBlast(cx,cy,R,dmg,bd){
+  booms.push({x:cx,y:cy,t:0,r:R});
+  const big=R>2;
+  burst(cx*T,cy*T,'#ffb347',big?22:10); burst(cx*T,cy*T,'#ff4a3a',big?16:6); if(big){ burst(cx*T,cy*T,'#555',8); shake.i=-1; shake.t=.25; }
+  if(!mp.gst){
+    for(let y=Math.max(0,Math.floor(cy-R));y<=Math.min(H-1,Math.floor(cy+R));y++)
+      for(let x=Math.max(0,Math.floor(cx-R));x<=Math.min(W-1,Math.floor(cx+R));x++){
+        if(Math.hypot(x+.5-cx,y+.5-cy)>R) continue;
+        const j=y*W+x;
+        if(dirt[j]) dirtHit(j,bd,false);
+        groundHit(j,big?25:8);
+        const o=obj[j];
+        if(!o||o===7) continue;
+        if(o===21){ igniteTnt(j,.25); continue; }
+        if(destructible(j)) damageObj(j,bd);
+      }
+    if(big) igniteFire(cx,cy,true,5);
+  }
+  if(!dead&&Math.hypot(player.x-cx,player.y-cy)<=R+.3){
+    const dm=dmg*(1-armorRed());
+    if(dm>0){ health-=dm; hurtT=.25; knock(cx,cy,1.2); popup(player.x*T,player.y*T-16,'-'+dm.toFixed(1).replace('.0','')); if(health<=0){ health=0; die(); } }
+  }
+}
+function tickDragonFire(dt){
+  for(let i=dfire.length-1;i>=0;i--){
+    const b=dfire[i]; b.t+=dt;
+    if(b.t>=b.dur){ dfire.splice(i,1); if(b.big) fireBlast(b.x1,b.y1,3,14,120); else fireBlast(b.x1,b.y1,1.2,5,60); if(dead) return; }
+  }
+}
+function dragonKilled(z){
+  burst(z.x*T,z.y*T-60,'#ff8a1f',30); burst(z.x*T,z.y*T-60,'#ffd23f',20);
+  const gx=z.x, gy=z.y;
+  addDrop('gingot',6,gx,gy); addDrop('ingot',10,gx,gy); addDrop('coal',10,gx,gy); addDrop('rocket',3,gx,gy);
+  seenIron=true; seenGold=true; dragonDead=true; shake.t=.6; shake.i=-1; dfire.length=0;
+  say('🐉 ฆ่ามังกรบินได้แล้ว! คุณชนะเกมนี้ ของตกอยู่บนพื้น',5000);
+  if(mp.role==='host') mpBcast({t:'say',x:'🐉 ฆ่ามังกรบินได้แล้ว! ชนะเกมนี้',ms:5000});
+}
+function drawDragon(z){
+  const px=z.x*T, py=z.y*T, fl=z.flash>0, dir=((z.fx-z.fy)>=0)?1:-1, t=z.t;
+  const wind=z.dw>0?1-z.dw/DR_WIND:0, flap=Math.sin(t*5)*4, bob=Math.sin(t*2)*2;
+  ctx.fillStyle='rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(px,py+9,46,15,0,0,6.283); ctx.fill();
+  ctx.save();
+  ctx.translate(px,py-52+bob); ctx.scale(3.2,3.2);
+  const body=fl?'#fff':'#b02a1e', dk=fl?'#fff':'#6e1515', wg=fl?'#fff':'#8f1c1c', bel=fl?'#fff':'#f0b45a';
+  ctx.fillStyle=dk; ctx.beginPath(); ctx.moveTo(-dir*6,0); ctx.quadraticCurveTo(-dir*18,7+flap*.3,-dir*27,-4); ctx.lineTo(-dir*8,4); ctx.closePath(); ctx.fill();
+  ctx.fillStyle=dk; ctx.beginPath(); ctx.moveTo(-dir,-3); ctx.lineTo(-dir*13,-17-flap); ctx.lineTo(-dir*23,-6-flap*.4); ctx.lineTo(-dir*12,0); ctx.closePath(); ctx.fill();
+  ctx.fillStyle=body; ctx.beginPath(); ctx.ellipse(0,0,10,7,0,0,6.283); ctx.fill();
+  ctx.fillStyle=bel; ctx.beginPath(); ctx.ellipse(dir*2,2,7,4,0,0,6.283); ctx.fill();
+  ctx.fillStyle=dk; ctx.fillRect(-5,5,3,4); ctx.fillRect(3,5,3,4);
+  ctx.fillStyle=wg; ctx.beginPath(); ctx.moveTo(0,-4); ctx.lineTo(dir*5,-20-flap); ctx.lineTo(-dir*10,-15-flap*.8); ctx.lineTo(-dir*6,-2); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle=dk; ctx.lineWidth=.7; ctx.beginPath(); ctx.moveTo(0,-4); ctx.lineTo(-dir*4,-14-flap*.7); ctx.moveTo(0,-4); ctx.lineTo(dir*1,-15-flap*.8); ctx.stroke();
+  ctx.strokeStyle=body; ctx.lineWidth=4.6; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(dir*7,-3); ctx.lineTo(dir*14,-8); ctx.stroke();
+  ctx.fillStyle=body; ctx.beginPath(); ctx.ellipse(dir*16,-8,5,3.6,0,0,6.283); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(dir*21,-7,3.4,2.2,0,0,6.283); ctx.fill();
+  ctx.fillStyle=dk; ctx.beginPath(); ctx.moveTo(dir*13,-11); ctx.lineTo(dir*10,-17); ctx.lineTo(dir*15,-12); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#ffe066'; ctx.beginPath(); ctx.arc(dir*17.5,-9.5,1.1,0,6.283); ctx.fill();
+  if(wind>0){ ctx.fillStyle='rgba(255,170,30,'+(.5+.5*wind).toFixed(2)+')'; ctx.beginPath(); ctx.arc(dir*24,-6,2+wind*5,0,6.283); ctx.fill(); }
+  ctx.restore();
+}
+function drawDragonGround(time){
+  for(const b of dfire){
+    const R=b.big?3:1.2, a=.25+.2*Math.sin(time*16);
+    ctx.fillStyle='rgba(255,70,30,'+(a*.6).toFixed(3)+')'; ctx.beginPath(); ctx.arc(b.x1*T,b.y1*T,R*T,0,6.283); ctx.fill();
+    ctx.strokeStyle='rgba(255,130,40,'+(a+.35).toFixed(3)+')'; ctx.lineWidth=b.big?2.5:1.5; ctx.stroke();
+  }
+}
+function drawDragonFx(){
+  isoBase();
+  for(const b of dfire){
+    if(b.t<0) continue;
+    const u=Math.min(1,b.t/b.dur), bx=b.x0+(b.x1-b.x0)*u, by=b.y0+(b.y1-b.y0)*u;
+    isoBill(bx,by,(1-u)*72+FOOT*KS);
+    const r=b.big?9:4.5;
+    ctx.fillStyle='rgba(255,90,20,.35)'; ctx.beginPath(); ctx.arc(bx*T,by*T-4,r*1.6,0,6.283); ctx.fill();
+    ctx.fillStyle='#ff7a1f'; ctx.beginPath(); ctx.arc(bx*T,by*T-4,r,0,6.283); ctx.fill();
+    ctx.fillStyle='#ffe27a'; ctx.beginPath(); ctx.arc(bx*T-1,by*T-5,r*.5,0,6.283); ctx.fill();
+    isoBase();
+  }
+}
+function drawDragonBar(){
+  const d=dragonAlive(); if(!d||dead) return;
+  const vw=cvs.width/dpr, w=Math.min(300,vw-380), x=(vw-w)/2, y=62;
+  if(w<80) return;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(x-2,y-2,w+4,14);
+  ctx.fillStyle='#e0402a'; ctx.fillRect(x,y,w*Math.max(0,d.hp)/d.maxhp,10);
+  ctx.font='bold 11px sans-serif'; ctx.textAlign='center'; ctx.fillStyle='#fff';
+  ctx.fillText('🐉 มังกรบิน '+Math.max(0,Math.ceil(d.hp)),vw/2,y-5);
+}
+
+
+/* ---------- ป้อมปราการ 4x4 ---------- */
+const FORT_MH=[0,1500,3000,6000,12000], FMAT=['','bwood','bstone','bmetal','gingot'];
+const FW2=[0,15,16,26,26], FW1=[0,11,12,25,25], FDR=[0,22,23,24,24];
+const fdc={};
+function isFDoor(o){ return o===22||o===23||o===24; }
+function fortCells(v,cx,cy){
+  const out=[];
+  for(let y=Math.max(0,cy-8);y<=Math.min(H-1,cy+8);y++) for(let x=Math.max(0,cx-8);x<=Math.min(W-1,cx+8);x++){ const i=y*W+x; if(fortId[i]===v) out.push(i); }
+  return out;
+}
+function fortDoorOf(i){
+  const v=fortId[i]; if(!v) return -1;
+  const c=fdc[v];
+  if(c!==undefined&&fortId[c]===v&&isFDoor(obj[c])) return c;
+  const tx=i%W, ty=(i-tx)/W, cs=fortCells(v,tx,ty);
+  for(const j of cs) if(isFDoor(obj[j])){ fdc[v]=j; return j; }
+  return -1;
+}
+function fortTrim(){ for(let t=1;t<=4;t++){ const a=fortStore[t]; while(a.length>(inv['fort'+t]|0)) a.pop(); } }
+function fortLbl(id,name){
+  if(id.slice(0,4)!=='fort') return name;
+  const t=+id[4], a=fortStore[t]; if(!a||!a.length) return name;
+  return name+'<br><span style="font-size:10px">เลือด '+a[a.length-1]+'/'+FORT_MH[t]+(a.length>1?' (+'+(a.length-1)+')':'')+'</span>';
+}
+function fortClear(cells){
+  for(const i of cells){
+    const tx=i%W, ty=(i-tx)/W;
+    topo[i]=0; obj[i]=0; hp[i]=0; stdir[i]=-1; fortId[i]=0; fdoor[i]=0; delete regen[i];
+    burst((tx+.5)*T,(ty+.5)*T,'#b0a088',4);
+  }
+}
+function fortDamage(i,n){
+  if(mp.gst) return;
+  const v=fortId[i], d=fortDoorOf(i); if(d<0) return;
+  const mh=FORT_MH[v&7], cur=fdoor[d]||mh, nh=Math.min(Math.floor(cur-n),cur-1);
+  shake.i=i; shake.t=.12;
+  if(nh<=0){
+    const tx=i%W, ty=(i-tx)/W, cells=fortCells(v,tx,ty);
+    delete fdc[v]; fortClear(cells);
+    shake.t=.5; shake.i=-1;
+    sayAll('🏰 ป้อมปราการพังแล้ว!',2500);
+  } else fdoor[d]=nh;
+}
+function fortHit(tx,ty){
+  const i=ty*W+tx, o=obj[i], v=fortId[i];
+  shake.i=i; shake.t=.1;
+  if(isFDoor(o)){
+    const cells=fortCells(v,tx,ty), tier=v&7, mh=FORT_MH[tier], hpv=fdoor[i]||mh;
+    if(hpv<mh) fortStore[tier].push(hpv);
+    delete fdc[v]; fortClear(cells);
+    inv['fort'+tier]++; say('เก็บป้อมปราการแล้ว'+(hpv<mh?' (เลือด '+hpv+'/'+mh+')':''),2200); updateHud();
+    return;
+  }
+  say('ตีที่ประตูเพื่อเก็บป้อมปราการกลับ',1600);
+}
+function fortRepair(i,h){
+  const v=fortId[i], tier=v&7, mat=FMAT[tier], d=fortDoorOf(i);
+  if(d<0) return;
+  if(h!==mat){ say('ซ่อมป้อมปราการ: ถือ '+itemName(mat)+' แล้วกดวางที่ตัวป้อม',2200); return; }
+  const mh=FORT_MH[tier], cur=fdoor[d]||mh;
+  if(cur>=mh){ say('ป้อมปราการเลือดเต็มแล้ว',1400); return; }
+  if((inv[h]|0)<1) return;
+  inv[h]--; const nh=Math.min(mh,cur+Math.ceil(mh*.03)); fdoor[d]=nh;
+  popup(player.x*T,player.y*T-16,'+'+(nh-cur)); say('ซ่อมป้อมปราการ '+nh+'/'+mh,1400); updateHud();
+}
+function placeFort(h){
+  const tier=+h.slice(4);
+  if(!(tier>=1&&tier<=4)||inv[h]<1){ say('ของหมดแล้ว',1400); return; }
+  if(fortSeq>=8000){ say('วางป้อมปราการได้ไม่เกิน 8,000 หลังต่อโลก',2500); return; }
+  const f=frontTile(), X0=f.x-1, Y0=f.y-3;
+  if(X0-1<1||Y0-1<1||X0+4>W-2||Y0+4>H-2){ say('ใกล้ขอบโลกเกินไป',1600); return; }
+  const zk=(x,y)=>Math.floor(x/ZSZ)+ZG*Math.floor(y/ZSZ);
+  if(zk(X0-1,Y0-1)!==zk(X0+4,Y0+4)){ say('วางคร่อมเขตโซนไม่ได้ ขยับไปที่อื่น',2200); return; }
+  const px=Math.floor(player.x), py=Math.floor(player.y);
+  for(let ly=-1;ly<=4;ly++) for(let lx=-1;lx<=4;lx++){
+    const x=X0+lx, y=Y0+ly, i=y*W+x, gap=(lx===1&&ly===4);
+    if(px===x&&py===y&&!gap){ say('ถอยออกจากบริเวณวางป้อมก่อน (ต้องการที่โล่ง 6x6 หน้าประตูอยู่ด้านล่าง)',2800); return; }
+    if(ground[i]===0||pit[i]||dirt[i]>0||scaf[i]>0||topo[i]||fortId[i]||(obj[i]&&obj[i]!==7)){ say('ต้องมีที่โล่งราบ 6x6 ช่อง (ไม่มีน้ำ หลุม ดิน ต้นไม้ หิน ของวาง)',3000); return; }
+  }
+  fortTrim();
+  const mh=FORT_MH[tier]; let hpv=mh;
+  if(fortStore[tier].length>0) hpv=fortStore[tier].pop();
+  const fid=++fortSeq, v=fid*8+tier;
+  const put=(lx,ly,o,st)=>{ const i=(Y0+ly)*W+X0+lx; obj[i]=o; hp[i]=HP[o]; stdir[i]=(st===undefined?-1:st); fortId[i]=v; delete regen[i]; };
+  for(let ly=0;ly<4;ly++) for(let lx=0;lx<4;lx++){
+    if(!(lx===0||lx===3||ly===0||ly===3)) continue;
+    if(lx===1&&ly===3) put(lx,ly,FDR[tier]); else put(lx,ly,FW2[tier]);
+  }
+  put(1,2,18,3); put(1,1,FW1[tier],3);
+  const tops=[[0,0],[3,0],[0,3],[3,3]]; if(tier>=2) tops.push([0,1],[0,2],[3,1],[3,2]);
+  for(const t of tops) topo[(Y0+t[1])*W+X0+t[0]]=34;
+  for(let ly=-1;ly<=4;ly++) for(let lx=-1;lx<=4;lx++){
+    if(!(lx===-1||lx===4||ly===-1||ly===4)) continue;
+    if(lx===1&&ly===4) continue;
+    const i=(Y0+ly)*W+X0+lx; obj[i]=19; hp[i]=HP[19]; fortId[i]=v;
+  }
+  for(let ly=-1;ly<=4;ly++) for(let lx=-1;lx<=4;lx++) ejectAll(X0+lx,Y0+ly);
+  const di=(Y0+3)*W+X0+1; fdoor[di]=hpv; fdc[v]=di;
+  inv[h]--; fortTrim(); cool=.4;
+  burst((f.x+.5)*T,(f.y-1.5)*T,'#d6a665',18); say('วางป้อมปราการแล้ว! เลือด '+hpv+'/'+mh+' (ตีที่ประตูเพื่อเก็บกลับ)',2800); updateHud();
+}
+function drawFortBars(){
+  const px=Math.floor(player.x), py=Math.floor(player.y);
+  for(let y=Math.max(0,py-10);y<=Math.min(H-1,py+10);y++) for(let x=Math.max(0,px-10);x<=Math.min(W-1,px+10);x++){
+    const i=y*W+x; if(!fortId[i]||!isFDoor(obj[i])) continue;
+    const v=fortId[i], mh=FORT_MH[v&7], cur=fdoor[i]||mh, cx=x+.5, cy=y-1.5;
+    if(Math.hypot(cx-player.x,cy-player.y)>8) continue;
+    isoBill(cx,cy,LH*2+46);
+    const w=56, f=Math.max(0,Math.min(1,cur/mh));
+    ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(cx*T-w/2-1,cy*T-1,w+2,9);
+    ctx.fillStyle=f>.5?'#6cc04a':f>.25?'#e0b43a':'#e0553a'; ctx.fillRect(cx*T-w/2,cy*T,w*f,7);
+    ctx.font='bold 10px sans-serif'; ctx.textAlign='center'; ctx.fillStyle='#fff'; ctx.strokeStyle='rgba(0,0,0,.7)'; ctx.lineWidth=3;
+    const tx2='🏰 '+cur+'/'+mh; ctx.strokeText(tx2,cx*T,cy*T-4); ctx.fillText(tx2,cx*T,cy*T-4);
+    isoBase();
+  }
+}
 /* ---------- ป้อมยิงอัตโนมัติ ---------- */
 const TUR_CD=1.5, TUR_DMG=4, TUR_R=8, TUR_SPD=14;
 const turCd={}, turAng={}, turFl={}; let turScanT=0, turList=[];
+function turH(i){ return obj[i]===34?0:((BLK[obj[i]]?BLK[obj[i]][0]:0)+dirt[i]); }
 function turretShot(i,ux,uy,send){
   const tx=i%W, ty=(i-tx)/W, cx=tx+.5, cy=ty+.5;
   turAng[i]=Math.atan2(uy,ux); turFl[i]=.12;
-  arrows.push({x:cx+ux*.6,y:cy+uy*.6,vx:ux*TUR_SPD,vy:uy*TUR_SPD,life:(TUR_R+1)/TUR_SPD,dmg:TUR_DMG,tur:true,h:0,vis:!send});
+  arrows.push({x:cx+ux*.6,y:cy+uy*.6,vx:ux*TUR_SPD,vy:uy*TUR_SPD,life:(TUR_R+1)/TUR_SPD,dmg:TUR_DMG*(fortId[i]?(1<<((fortId[i]&7)-1)):1),tur:true,h:turH(i),vis:!send});
   burst((cx+ux*.7)*T,(cy+uy*.7)*T-10,'#ffe27a',3);
-  if(send&&mp.role==='host') mpBcast({t:'ta',i:i,x:+(cx+ux*.6).toFixed(2),y:+(cy+uy*.6).toFixed(2),vx:ux*TUR_SPD,vy:uy*TUR_SPD});
+  if(send&&mp.role==='host') mpBcast({t:'ta',i:i,x:+(cx+ux*.6).toFixed(2),y:+(cy+uy*.6).toFixed(2),vx:ux*TUR_SPD,vy:uy*TUR_SPD,h:turH(i)});
 }
 function tickTurrets(dt){
   for(const k in turFl){ turFl[k]-=dt; if(turFl[k]<=0) delete turFl[k]; }
@@ -3839,10 +4393,10 @@ function tickTurrets(dt){
   if(turScanT<=0){
     turScanT=1; turList=[];
     const ZO=zOrg(curZone);
-    for(let y=ZO[1];y<ZO[1]+ZSZ;y++) for(let x=ZO[0];x<ZO[0]+ZSZ;x++){ const i=y*W+x; if(obj[i]===34) turList.push(i); }
+    for(let y=ZO[1];y<ZO[1]+ZSZ;y++) for(let x=ZO[0];x<ZO[0]+ZSZ;x++){ const i=y*W+x; if(obj[i]===34||topo[i]===34) turList.push(i); }
   }
   for(const i of turList){
-    if(obj[i]!==34) continue;
+    if(obj[i]!==34&&topo[i]!==34) continue;
     turCd[i]=Math.max(0,(turCd[i]===undefined?.6:turCd[i])-dt);
     const tx=i%W, ty=(i-tx)/W, cx=tx+.5, cy=ty+.5;
     let best=null, bd=TUR_R;
@@ -3929,7 +4483,7 @@ function rocketBlast(cx,cy){
     }
   for(let k=zombies.length-1;k>=0;k--){
     const z=zombies[k];
-    if(z.fading||Math.hypot(z.x-cx,z.y-cy)>R) continue;
+    if(z.fading||Math.hypot(z.x-cx,z.y-cy)>(z.dragon?R+2.3:R)) continue;
     z.hp-=160; z.flash=.15; popup(z.x*T,z.y*T-14,'-160');
     if(z.hp<=0) zKill(z); else zHit(z);
   }
@@ -3963,14 +4517,14 @@ function tickArrows(dt){
       for(let j=zombies.length-1;j>=0;j--){
         const z=zombies[j];
         if(z.fading) continue;
-        if(Math.hypot(z.x-a.x,z.y-a.y)<.5){
+        if(Math.hypot(z.x-a.x,z.y-a.y)<(z.dragon?2.3:.5)){
           if(a.vis){ gone=true; break; }
           const ad=a.dmg||4;
           if(a.fire) z.burn=5;
           z.hp-=ad; z.flash=.15;
           burst(z.x*T,z.y*T,'#6fa86a',5); popup(z.x*T,z.y*T-14,'-'+ad);
           const nx=z.x+Math.sign(a.vx)*.3, ny=z.y+Math.sign(a.vy)*.3;
-          if(zFree(nx,ny,z.z,z.big)){ z.x=nx; z.y=ny; }
+          if(!z.dragon&&zFree(nx,ny,z.z,z.big)){ z.x=nx; z.y=ny; }
           if(z.hp<=0) zKill(z); else zHit(z);
           gone=true; break;
         }
@@ -4361,6 +4915,8 @@ function frame0(now){
   mpTick(dt);
   tickFires(dt);
   tickTurrets(dt);
+  tickPoison(dt);
+  tickDragonFire(dt);
   if(player.rl&&!dead&&health<rollH) health=rollH;
   if(player.swing>0){
     player.swing-=dt;
@@ -4396,6 +4952,9 @@ function frame0(now){
   }
   drawPortals(time);
   drawFires(time);
+  drawPoisonZones(time);
+  drawDragonGround(time);
+  drawGiantGround(time);
   { const A=aim(player.dx,player.dy), sw3=(toolKind(held())==='sword');
     const cx0=sw3?Math.floor(player.x+player.dx):A.x, cy0=sw3?Math.floor(player.y+player.dy):A.y;
     const offs=[0];
@@ -4431,6 +4990,9 @@ function frame0(now){
   }
   while(ei<ents.length) drawEntIso(ents[ei++],time);
   drawBowBar();
+  drawPoisonFx();
+  drawDragonFx();
+  drawFortBars();
   isoFlat(0);
   if(toolKind(held())==='sword'&&player.swing>0){
     const p=1-player.swing/player.swDur;
@@ -4472,16 +5034,18 @@ function frame0(now){
   }
   ctx.globalAlpha=1;
   drawNight();
+  drawDragonBar();
   drawStick();
   { const q=Math.floor(time*8); if(q!==mmLast){ mmLast=q; drawMini(); } }
 }
 
 /* ---------- บอสกิ้งก่ายักษ์ ---------- */
-const BOSS_HP=1800, BOSS_SP=1.2, BOSS_DMG=20, BOSS_RANGE=16, BOSS_MELEE=3.5;
+const BOSS_SEE=14, BOSS_SUS=1, BOSS_LOSE=24;
+const BOSS_HP=5000, BOSS_SP=1.2, BOSS_DMG=20, BOSS_RANGE=16, BOSS_MELEE=3.5;
 const SWEEP_T=1.5, SWEEP_A=Math.PI/2, SLAM_PREP=1.0, RING_N=4, RING_GAP=.6, RING_SP=7, RING_MAX=12, RING_DMG=15, ATK_GAP=2;
-let bossHome=null, bossRespawn=-1;
+let bossHome=null, bossRespawn=-1, bossZone=11;
 function bossAlive(){ for(const z of zombies) if(z.boss) return z; return null; }
-function bossAny(){ const b=bossAlive(); if(b) return b; const s=zInfo[7].zs; if(s) for(const z of s) if(z.boss) return z; return null; }
+function bossAny(){ const b=bossAlive(); if(b) return b; const s=zInfo[bossZone].zs; if(s) for(const z of s) if(z.boss) return z; return null; }
 function mkBoss(x,y,hp){
   const a=Math.random()*6.283;
   return {x:x,y:y,z:0,hp:hp,maxhp:BOSS_HP,speed:BOSS_SP,big:false,skel:false,boom:false,fuse:-1,boss:true,aoeT:0,burn:0,slamT:0,
@@ -4489,7 +5053,7 @@ function mkBoss(x,y,hp){
     bfx:Math.cos(a),bfy:Math.sin(a),bdx:Math.cos(a),bdy:Math.sin(a),aware:false,bst:0,bt:0,bcd:2,mcd:0,blen:0,bmax:0,bhit:false,wt:0,wdx:0,wdy:0,lhp:hp};
 }
 function placeBoss(){
-  bossRespawn=-1;
+  bossRespawn=-1; bossZone=curZone;
   for(let i=zombies.length-1;i>=0;i--) if(zombies[i].boss) zombies.splice(i,1);
   let best=null;
   for(let pass=0;pass<2&&!best;pass++){
@@ -4512,7 +5076,7 @@ function bossKilled(z){
   say('ฆ่ากิ้งก่ายักษ์ได้แล้ว! ของตกอยู่บนพื้น',3500);
 }
 function bossDayPassed(){
-  if(bossRespawn>0){ bossRespawn--; if(bossRespawn===0){ bossRespawn=-1; if(bossHome&&!bossAny()){ if(curZone===7) zombies.push(mkBoss(bossHome[0],bossHome[1],BOSS_HP)); else bossPend=true; } } }
+  if(bossRespawn>0){ bossRespawn--; if(bossRespawn===0){ bossRespawn=-1; if(bossHome&&!bossAny()){ if(curZone===bossZone) zombies.push(mkBoss(bossHome[0],bossHome[1],BOSS_HP)); else bossPend=true; } } }
 }
 function bossTurn(z,ux,uy,rate){
   const a=Math.atan2(z.bfy,z.bfx), b=Math.atan2(uy,ux); let df=b-a;
@@ -4539,11 +5103,11 @@ function bossAI(z,dt,d){
   if(dead){ z.aware=false; z.sus=0; if(z.bst!==0){ z.bst=0; z.bcd=3; } }
   else if(!z.aware){
     if(z.sus>0){
-      if(d>10) z.sus=0;
+      if(d>BOSS_SEE) z.sus=0;
       else { z.sus-=dt; bossTurn(z,ux,uy,dt*3.5); if(z.sus<=0){ z.sus=0; z.aware=true; z.alT=.8; } }
-    } else if(d<=10&&(ux*z.bfx+uy*z.bfy)>=0) z.sus=3;
+    } else if(d<=BOSS_SEE) z.sus=BOSS_SUS;
   }
-  else if(d>18){ z.aware=false; if(z.bst!==2&&z.bst!==4) z.bst=0; }
+  else if(d>BOSS_LOSE){ z.aware=false; if(z.bst!==2&&z.bst!==4) z.bst=0; }
   if(z.mcd>0) z.mcd-=dt;
   if(z.bst===0){
     if(z.aware){
@@ -4721,15 +5285,19 @@ function isNightNow(){ const a=nightAt(); return clock>=a&&clock<a+168; }
 function scCount(){ let n=0; for(const z of zombies) if(z.sc) n++; return n; }
 function mkSc(kind,x,y){
   const k=Math.min(dayNum,4)-1, hpz=Math.round((10+3*k)*1.4);
-  const boom=kind==='b', skel=kind==='s', big=kind==='g';
-  const hb=Math.max(1,Math.round((skel?8:big?112:(boom?Math.max(4,Math.round(hpz*.6)):hpz))*dayMul()));
-  return {x:x,y:y,hp:hb,maxhp:hb,speed:big?1.5:2.5*(boom?1.1:1),big:big,skel:skel,aoeT:0,burn:0,slamT:0,
+  const boom=kind==='b', skel=kind==='s', big=kind==='g', poi=kind==='p';
+  const hb=Math.max(1,Math.round((skel?8:big?112:(poi?Math.max(4,Math.round(hpz*.8)):(boom?Math.max(4,Math.round(hpz*.6)):hpz)))*dayMul()));
+  return {x:x,y:y,hp:hb,maxhp:hb,speed:big?1.5:(poi?2.1:2.5*(boom?1.1:1)),poi:poi,pcd:.3,pw:0,big:big,skel:skel,aoeT:0,burn:0,slamT:0,
     cd:.3,t:Math.random()*10,flash:0,fx:0,fy:1,fade:1,fading:false,side:Math.random()<.5?1:-1,stuck:0,boom:boom,fuse:-1,
     sc:true,kind:kind,hx:x,hy:y,aw:false,wt:0,wdx:0,wdy:0,wsp:0,lhp:hb};
 }
 function scPickKind(){
   const r=Math.random();
-  return r<.65?'n':(r<.80?'b':(r<.95?'s':'g'));
+  if(r<.55) return 'n';
+  if(r<.65) return 'b';
+  if(r<.80) return 's';
+  if(r<.95) return curZone===0?'n':'p';
+  return 'g';
 }
 function scFindSpot(zi,minP,minZ){
   const zx0=(zi%ZN)*ZS, zy0=Math.floor(zi/ZN)*ZS;
@@ -4748,7 +5316,7 @@ function startScNight(){
   znLeft.fill(0); znCool.fill(0);
   const ZO=zOrg(curZone), c0=ZO[0]/ZS, r0=ZO[1]/ZS, idx=[];
   for(let a=0;a<ZSZ/ZS;a++) for(let b=0;b<ZSZ/ZS;b++) idx.push((r0+a)*ZN+c0+b);
-  const tot=Math.round(SC_N*zoneMul());
+  const tot=10+5*curZone;
   for(let k=0;k<tot;k++) znLeft[idx[Math.floor(Math.random()*idx.length)]]++;
   znActive=true; znT=0;
 }
@@ -4934,8 +5502,9 @@ function mkHm(x,y,hp,mx){
     cd:0,t:Math.random()*10,flash:0,fx:Math.cos(a),fy:Math.sin(a),fade:1,fading:false,side:1,stuck:0,
     aw:false,hst:0,ht:0,hcd:0,hx:x,hy:y,wt:0,wdx:0,wdy:0,wsp:0,lhp:hp,hx0:x,hy0:y};
 }
+const hmSpawned={};
 function placeHm(){
-  hmRespawn=-1;
+  hmRespawn=-1; hmSpawned[curZone+'_'+dayNum]=true;
   for(let i=zombies.length-1;i>=0;i--) if(zombies[i].hm) zombies.splice(i,1);
   let best=null;
   for(let pass=0;pass<2&&!best;pass++){
@@ -5044,7 +5613,7 @@ function drawHm(z){
 let spawnX=0, spawnY=0, holdGame=false, saveT=0;
 const drops=[];
 const INAME={}; for(const it of ITEMS) INAME[it[0]]=it[2];
-function itemName(id){ if(INAME[id]) return INAME[id]; for(const r of RECIPES) if(r.id===id) return r.name; return id; }
+function itemName(id){ if(INAME[id]){ if(id.slice(0,4)==='fort'&&fortStore[+id[4]]&&fortStore[+id[4]].length){ const a=fortStore[+id[4]]; return INAME[id]+' ('+a[a.length-1]+'/'+FORT_MH[+id[4]]+')'; } return INAME[id]; } for(const r of RECIPES) if(r.id===id) return r.name; return id; }
 function dropTileOK(tx,ty){
   if(tx<0||ty<0||tx>=W||ty>=H) return false;
   const i=ty*W+tx;
@@ -5085,12 +5654,20 @@ function restoreHm(b){
   hmHome=(b&&b.home)||null; hmRespawn=-1;
   if(b&&b.alive&&isNightNow()){ const z=mkHm(+b.x,+b.y,Math.max(1,+b.hp||HM_HP)); if(b.home){ z.hx0=+b.home[0]; z.hy0=+b.home[1]; } zombies.push(z); }
 }
+function restoreDragon(b){
+  dragonDead=!!(b&&b.dead);
+  if(b&&b.alive){
+    const z=mkDragon(+b.x,+b.y,Math.max(1,+b.hp||DR_HP));
+    if(curZone===15) zombies.push(z); else { zInfo[15].zs=[z]; zInfo[15].an=[]; }
+  }
+}
 function restoreBoss(b){
-  if(!b||!b.home){ if(curZone===7) placeBoss(); return; }
+  if(!b||!b.home){ bossZone=11; if(curZone===11) placeBoss(); return; }
   bossHome=b.home; bossRespawn=(b.respawn===undefined?-1:b.respawn);
+  bossZone=Math.max(0,Math.min(ZTOT-1,Math.floor(b.home[0]/ZSZ)+ZG*Math.floor(b.home[1]/ZSZ)));
   if(b.alive){
     const z=mkBoss(+b.x,+b.y,Math.max(1,+b.hp||BOSS_HP));
-    if(curZone===7) zombies.push(z); else { zInfo[7].zs=[z]; zInfo[7].an=[]; }
+    if(curZone===bossZone) zombies.push(z); else { zInfo[bossZone].zs=[z]; zInfo[bossZone].an=[]; }
   }
 }
 function dropPullOK(d){
@@ -5166,7 +5743,7 @@ function respawn(){
   const rs0=curZone===0?[spawnX,spawnY]:arrivalOf(curZone,1), sp=dropSpot(rs0[0],rs0[1]);
   player.x=sp[0]; player.y=sp[1]; player.z=0; player.zd=0; player.hop=null; player.kb=null; player.swing=0; player.hitPending=false; player.jl=0;
   cam.x=player.x; cam.y=player.y;
-  for(let i=zombies.length-1;i>=0;i--){ const z=zombies[i]; if(!z.boss&&!z.hm&&Math.hypot(z.x-player.x,z.y-player.y)<12){ if(z.sc&&z.zn!==undefined) znLeft[z.zn]++; if(z.tribe&&z.pil!==undefined&&!z.fading){ const pc=chests[z.pil]; if(pc&&pc.rq&&obj[z.pil]===29) pc.rq.push({t:20,k:z.tk}); } zombies.splice(i,1); } else if(z.sc||z.hm) z.aw=false; }
+  for(let i=zombies.length-1;i>=0;i--){ const z=zombies[i]; if(!z.boss&&!z.hm&&!z.dragon&&!z.giant&&Math.hypot(z.x-player.x,z.y-player.y)<12){ if(z.sc&&z.zn!==undefined) znLeft[z.zn]++; if(z.tribe&&z.pil!==undefined&&!z.fading){ const pc=chests[z.pil]; if(pc&&pc.rq&&obj[z.pil]===29) pc.rq.push({t:20,k:z.tk}); } zombies.splice(i,1); } else if(z.sc||z.hm) z.aw=false; }
   earrows.length=0; hurtT=0; updateZ(1); updateHud();
   say('เกิดใหม่แล้ว ของเดิมอยู่ตรงจุดที่ตาย',3200);
 }
@@ -5214,6 +5791,7 @@ function buildSave(){
   const sp0=curZone===0?[spawnX,spawnY]:arrivalOf(curZone,1), px=dead?sp0[0]:player.x, py=dead?sp0[1]:player.y;
   return {v:1,t:Date.now(),W:W,H:H,seed:seed,arrs:arrs,scaf:rleEnc(scaf),ex:rleEnc(explored),
     player:{x:px,y:py,dx:player.dx,dy:player.dy},
+    fid:rleEnc(fortId), fd:rleEnc(fdoor), fst:[0,1,2,3,4].map(function(t){ return t?fortStore[t].slice():[]; }), fs:fortSeq,
     inv:Object.assign({},inv), tools:Object.assign({},tools), wear:Object.assign({},wear), bootsHave:bootsHave.slice(), hot:hot.slice(), sel:sel,
     health:dead?HPMAX:health, hunger:dead?100:hunger, aliveT:aliveT,
     clock:clock, dayNum:dayNum, nightLeft:nightLeft, regrowT:regrowT, regrowInit:regrowInit,
@@ -5222,6 +5800,8 @@ function buildSave(){
     drops:drops.map(function(d){ return {x:d.x,y:d.y,id:d.id,n:d.n,t:d.t}; }), spawn:[spawnX,spawnY],
     hm:(function(){ const b=hmAlive(); return {home:hmHome,respawn:hmRespawn,alive:!!b,x:b?b.x:0,y:b?b.y:0,hp:b?b.hp:0}; })(), zs:saveScatter(), zl:znLeft.slice(), za:znActive, sl:saveSlimes(),
     dur:dur, ad:armDur, cz:curZone, zg:zInfo.map(function(z){ return [z.gen?1:0,z.ri||null]; }), bp:bossPend?1:0,
+    gi:(function(){ const d=giantAny(); return {dead:giantDead,alive:!!d,x:d?d.x:0,y:d?d.y:0,hp:d?d.hp:0}; })(),
+    dr:(function(){ const d=dragonAny(); return {dead:dragonDead,alive:!!d,x:d?d.x:0,y:d?d.y:0,hp:d?d.hp:0}; })(),
     boss:(function(){ const b=bossAny(); return {home:bossHome,respawn:bossRespawn,alive:!!b,x:b?b.x:0,y:b?b.y:0,hp:b?b.hp:0}; })()};
 }
 function saveGame(manual){
@@ -5241,6 +5821,10 @@ function loadSave(sv){
   const A=saveArrays(), tmp={};
   for(const k in A){ tmp[k]=new A[k].constructor(A[k].length); if(typeof sv.arrs[k]!=='string') throw new Error('เซฟไม่ครบ'); rleDec(sv.arrs[k],tmp[k]); }
   for(const k in A) A[k].set(tmp[k]);
+  fortId.fill(0); if(typeof sv.fid==='string'){ try{ rleDec(sv.fid,fortId); }catch(e){ fortId.fill(0); } }
+  fdoor.fill(0); if(typeof sv.fd==='string'){ try{ rleDec(sv.fd,fdoor); }catch(e){ fdoor.fill(0); } }
+  for(let t=1;t<=4;t++){ fortStore[t].length=0; if(sv.fst&&Array.isArray(sv.fst[t])) for(const v of sv.fst[t]) if(isFinite(+v)) fortStore[t].push(+v); }
+  for(const k in fdc) delete fdc[k]; fortSeq=sv.fs|0;
   scaf.fill(0); scafHit.fill(0); if(typeof sv.scaf==='string'){ try{ rleDec(sv.scaf,scaf); }catch(e){ scaf.fill(0); } }
   seed=sv.seed|0;
   curZone=Math.max(0,Math.min(ZTOT-1,sv.cz|0)); warpT=0; warpCd=0; bossPend=!!sv.bp;
@@ -5250,14 +5834,14 @@ function loadSave(sv){
   for(const k in inv) inv[k]=0; Object.assign(inv,sv.inv||{});
   for(const k in tools) tools[k]=false; Object.assign(tools,sv.tools||{});
   Object.assign(wear,sv.wear||{});
-  for(const k in dur) delete dur[k]; Object.assign(dur,sv.dur||{}); for(const k in armDur) delete armDur[k]; Object.assign(armDur,sv.ad||{}); lastHP=HPMAX; bowCharge=-1; fires.length=0; bombs.length=0;
+  for(const k in dur) delete dur[k]; Object.assign(dur,sv.dur||{}); for(const k in armDur) delete armDur[k]; Object.assign(armDur,sv.ad||{}); lastHP=HPMAX; bowCharge=-1; fires.length=0; bombs.length=0; pzones.length=0; pbombs.length=0; dfire.length=0;
   bootsHave=(sv.bootsHave||[0,0,0,0,0]).slice();
   for(let k=0;k<9;k++) hot[k]=(sv.hot&&sv.hot[k])||null;
   sel=sv.sel|0;
   replObj(chests,sv.chests); normChests(); replObj(furnaces,sv.furnaces); replObj(boxes,sv.boxes); replObj(tnts,sv.tnts); replObj(mines,sv.mines); replObj(sprouts,sv.sprouts); replObj(planted,sv.planted);
   for(const k in regen) delete regen[k]; for(const k in dreg) delete dreg[k];
   zombies.length=0; arrows.length=0; earrows.length=0; booms.length=0; animals.length=0; animalT=0;
-  restoreBoss(sv.boss);
+  restoreBoss(sv.boss); restoreDragon(sv.dr); restoreGiant(sv.gi);
   for(let k=0;k<ANIMAL_N;k++) spawnAnimal(true);
   clock=+sv.clock||0; dayNum=sv.dayNum||1; nightLeft=+sv.nightLeft||0; spawnT=0; hurtT=0; lastDayTxt='';
   restoreHm(sv.hm); restoreScatter(sv.zs,sv.zl,sv.za); restoreSlimes(sv.sl);
@@ -5361,7 +5945,7 @@ function assignTargets(){
 function sayAll(t,ms){ say(t,ms); mpBcast({t:'say',x:t,ms:ms}); }
 function mpBcast(o,except){ if(mp.role!=='host') return; for(const p of mp.peers){ if(p.welcomed&&p!==except){ try{ p.conn.send(o); }catch(_){} } } }
 /* ---- ซิงค์บล็อก (ส่งเฉพาะช่องที่เปลี่ยน) ---- */
-function mpTileArrs(){ const A=saveArrays(); A.scaf=scaf; return A; }
+function mpTileArrs(){ const A=saveArrays(); A.scaf=scaf; A.fortId=fortId; A.fdoor=fdoor; return A; }
 function mpSnapBase(){ const A=mpTileArrs(); mpBase={}; for(const k in A) mpBase[k]=A[k].slice(); }
 function mpDiffTiles(){
   if(!mpBase) return null;
@@ -5393,7 +5977,7 @@ function mpApplyObjs(m){
     for(const k in m[c]){ const s=m[c][k]; if(s===null){ delete o[k]; delete b[k]; } else { o[k]=JSON.parse(s); b[k]=s; } } }
 }
 /* ---- ข้อมูลผู้เล่น / ศัตรู ---- */
-const ZDYN=['x','y','z','hp','fx','fy','fade','flash','fuse','burn','bst','blen','bt','bdx','bdy','bmax','bfx','bfy','rt','rox','roy','hst','ht','bs','aw','aware','sus','alT','agg','fading'];
+const ZDYN=['x','y','z','hp','fx','fy','fade','flash','fuse','burn','bst','blen','bt','bdx','bdy','bmax','bfx','bfy','rt','rox','roy','hst','ht','bs','aw','aware','sus','alT','agg','fading','pw','ptx','pty','dw'];
 const ZBOOL={aw:1,aware:1,agg:1,fading:1};
 const ADYN=['x','y','hp','flash','flee','face','vx','vy'];
 const NOBOOL={};
@@ -5520,7 +6104,7 @@ function mpHostData(p,m){
       if(k>=0){ const d=drops[k]; drops.splice(k,1); mpBcast({t:'sx',s:[d.s]}); try{ p.conn.send({t:'give',id:d.id,n:d.n,x:d.x,y:d.y}); }catch(_){} }
       else { try{ p.conn.send({t:'sx',s:[m.s]}); }catch(_){} }
       break; }
-    case 'fire': if(isFinite(+m.x)&&isFinite(+m.y)){ igniteFire(+m.x,+m.y,false); mpBcast(m,p); } break;
+    case 'fire': if(isFinite(+m.x)&&isFinite(+m.y)){ igniteFire(+m.x,+m.y,false,+m.du||60); mpBcast(m,p); } break;
     case 'warp': if((m.d===1||m.d===-1)&&warpCd<=0) doWarp(m.d); break;
     case 'bye': mpDropPeer(p); break;
   }
@@ -5638,13 +6222,15 @@ function mpGuestData(m){
     case 's': if(mp.gst) mpGuestSnap(m); break;
     case 'tiles': if(mp.gst&&mpBase) mpApplyTiles(m.c); break;
     case 'objs': if(mp.gst&&mpOBase) mpApplyObjs(m.o); break;
-    case 'fire': if(mp.gst&&isFinite(+m.x)&&isFinite(+m.y)) igniteFire(+m.x,+m.y,false); break;
-    case 'ta': if(mp.gst&&isFinite(+m.x)&&isFinite(+m.y)&&isFinite(+m.vx)&&isFinite(+m.vy)){ const L=Math.hypot(m.vx,m.vy)||1; turAng[m.i|0]=Math.atan2(m.vy,m.vx); turFl[m.i|0]=.12; arrows.push({x:+m.x,y:+m.y,vx:+m.vx,vy:+m.vy,life:(TUR_R+1)/TUR_SPD,dmg:0,tur:true,h:0,vis:true}); } break;
+    case 'fire': if(mp.gst&&isFinite(+m.x)&&isFinite(+m.y)) igniteFire(+m.x,+m.y,false,+m.du||60); break;
+    case 'df': if(mp.gst&&Array.isArray(m.b)){ for(const e of m.b){ if(e.length>=6&&e.every(v=>isFinite(+v))) dfire.push({x0:+e[0],y0:+e[1],x1:+e[2],y1:+e[3],dur:+e[4],big:!!(+e[5]),t:-(+e[6]||0)}); } } break;
+    case 'pb': if(mp.gst&&isFinite(+m.x0)&&isFinite(+m.y0)&&isFinite(+m.x1)&&isFinite(+m.y1)) pbombs.push({x0:+m.x0,y0:+m.y0,x1:+m.x1,y1:+m.y1,t:0}); break;
+    case 'ta': if(mp.gst&&isFinite(+m.x)&&isFinite(+m.y)&&isFinite(+m.vx)&&isFinite(+m.vy)){ const L=Math.hypot(m.vx,m.vy)||1; turAng[m.i|0]=Math.atan2(m.vy,m.vx); turFl[m.i|0]=.12; arrows.push({x:+m.x,y:+m.y,vx:+m.vx,vy:+m.vy,life:(TUR_R+1)/TUR_SPD,dmg:0,tur:true,h:+m.h||0,vis:true}); } break;
     case 'zone':
       if(!mp.gst) break;
       applyWorldGuest(m.w,true);
       player.x=+m.pos[0]; player.y=+m.pos[1]; player.z=0; player.zd=0; player.hop=null; player.kb=null; player.rl=null; cam.x=player.x; cam.y=player.y;
-      fires.length=0; bombs.length=0; bowCharge=-1; warpCd=3; lastRev=-1; mpSnapBase(); mpSnapOBase(); updateZ(1); updateDayText();
+      fires.length=0; bombs.length=0; pzones.length=0; pbombs.length=0; dfire.length=0; bowCharge=-1; warpCd=3; lastRev=-1; mpSnapBase(); mpSnapOBase(); updateZ(1); updateDayText();
       say('🌀 เข้าโซน '+(curZone+1)+' (ศัตรูแรง +'+Math.round(15*curZone)+'%)',3500); break;
     case 'say': say(String(m.x||''),+m.ms||2500); break;
     case 'drop':
