@@ -3972,7 +3972,7 @@ function drawPoisonFx(){
 }
 
 /* ---------- ยักษ์ถือกระบอง (บอสโซน 8) ---------- */
-const GI_HP=3000, GI_SP=1.3, GI_DMG=12, GI_LEN=5, GI_WID=2, GI_WIND=.8, GI_SWING=.3, GI_CD=3;
+const GI_HP=3000, GI_SP=1.3, GI_DMG=12, GI_LEN=6, GI_WID=3, GI_WIND=.8, GI_SWING=.3, GI_CD=3, GI_SW_WIND=.5, GI_SW_R=3, GI_SW_DMG=10;
 let giantDead=false, giantHome=null;
 function giantAlive(){ for(const z of zombies) if(z.giant) return z; return null; }
 function giantAny(){ const b=giantAlive(); if(b) return b; const s=zInfo[7].zs; if(s) for(const z of s) if(z.giant) return z; return null; }
@@ -3980,7 +3980,7 @@ function mkGiant(x,y,hp){
   const a=Math.random()*6.283;
   return {x:x,y:y,z:0,hp:hp,maxhp:GI_HP,speed:GI_SP,big:false,skel:false,boom:false,fuse:-1,giant:true,aoeT:0,burn:0,slamT:0,
     cd:3,t:Math.random()*10,flash:0,fx:Math.cos(a),fy:Math.sin(a),fade:1,fading:false,side:1,stuck:0,nx:0,aware:false,sus:0,alT:0,
-    bst:0,bt:0,bfx:Math.cos(a),bfy:Math.sin(a),mcd:0,lhp:hp,wt:0,wdx:0,wdy:0};
+    bst:0,bt:0,bfx:Math.cos(a),bfy:Math.sin(a),mcd:0,lhp:hp,wt:0,wdx:0,wdy:0,ga:0};
 }
 function placeGiant(){
   for(let i=zombies.length-1;i>=0;i--) if(zombies[i].giant) zombies.splice(i,1);
@@ -4005,23 +4005,41 @@ function giantKilled(z){
 }
 function giantSmash(z){
   shake.t=.3; shake.i=-1;
-  const fx=z.bfx, fy=z.bfy;
+  const fx=z.bfx, fy=z.bfy, sw=(z.ga===1);
   if(!mp.gst){
     const done={};
-    for(let al=.5;al<=GI_LEN;al+=.5) for(let pp=-.75;pp<=.75;pp+=.75){
-      const x=Math.floor(z.x+fx*al-fy*pp), y=Math.floor(z.y+fy*al+fx*pp);
-      if(x<0||y<0||x>=W||y>=H) continue;
-      const i=y*W+x; if(done[i]) continue; done[i]=1;
-      if(obj[i]&&obj[i]!==7&&destructible(i)) damageObj(i,40);
+    if(!sw){
+      for(let al=.5;al<=GI_LEN;al+=.5) for(let pp=-GI_WID/2;pp<=GI_WID/2+.01;pp+=.75){
+        const x=Math.floor(z.x+fx*al-fy*pp), y=Math.floor(z.y+fy*al+fx*pp);
+        if(x<0||y<0||x>=W||y>=H) continue;
+        const i=y*W+x; if(done[i]) continue; done[i]=1;
+        if(obj[i]&&obj[i]!==7&&destructible(i)) damageObj(i,40);
+      }
+    } else {
+      const a0=Math.atan2(fy,fx);
+      for(let r=.6;r<=GI_SW_R;r+=.5) for(let da=-Math.PI/4;da<=Math.PI/4+.01;da+=.2){
+        const x=Math.floor(z.x+Math.cos(a0+da)*r), y=Math.floor(z.y+Math.sin(a0+da)*r);
+        if(x<0||y<0||x>=W||y>=H) continue;
+        const i=y*W+x; if(done[i]) continue; done[i]=1;
+        if(obj[i]&&obj[i]!==7&&destructible(i)) damageObj(i,40);
+      }
     }
   }
   if(dead) return false;
-  const qx=player.x-z.x, qy=player.y-z.y, al=qx*fx+qy*fy, pp=Math.abs(-qx*fy+qy*fx);
-  if(al>=.1&&al<=GI_LEN+.3&&pp<=GI_WID/2+.3&&Math.abs((player.z||0)-(z.z||0))<2){
-    const dm=GI_DMG*(1-armorRed());
+  const qx=player.x-z.x, qy=player.y-z.y; let hitp=false;
+  if(!sw){
+    const al=qx*fx+qy*fy, pp=Math.abs(-qx*fy+qy*fx);
+    hitp=(al>=.1&&al<=GI_LEN+.3&&pp<=GI_WID/2+.3);
+  } else {
+    const dd=Math.hypot(qx,qy);
+    let da=Math.atan2(qy,qx)-Math.atan2(fy,fx); while(da>Math.PI) da-=6.2832; while(da<-Math.PI) da+=6.2832;
+    hitp=(dd<=GI_SW_R+.3&&Math.abs(da)<=Math.PI/4+.08);
+  }
+  if(hitp&&Math.abs((player.z||0)-(z.z||0))<2){
+    const dm=(sw?GI_SW_DMG:GI_DMG)*(1-armorRed());
     health-=dm; hurtT=.4; shake.t=.35;
     popup(player.x*T,player.y*T-16,'-'+dm.toFixed(1).replace('.0',''));
-    knockDir(fx,fy,1.3);
+    knockDir(fx,fy,sw?1.0:1.3);
     if(health<=0){ health=0; die(); return true; }
   }
   return false;
@@ -4043,7 +4061,7 @@ function giantAI(z,dt,d){
   if(z.bst===0){
     if(z.aware){
       z.fx=ux; z.fy=uy; z.bfx=ux; z.bfy=uy;
-      if(d<=GI_LEN-.5&&z.mcd<=0&&Math.abs((player.z||0)-(z.z||0))<2){ z.bst=1; z.bt=GI_WIND; }
+      if(z.mcd<=0&&Math.abs((player.z||0)-(z.z||0))<2&&d<=(z.ga===1?2.8:GI_LEN-.5)){ z.bst=1; z.bt=(z.ga===1?GI_SW_WIND:GI_WIND); }
       else if(d>2.2){ zNav(z,dt,d); moveZombie(z,z.fx*z.speed,z.fy*z.speed,dt); }
     } else if(z.sus>0){
       z.fx=ux; z.fy=uy; z.bfx=ux; z.bfy=uy;
@@ -4063,31 +4081,44 @@ function giantAI(z,dt,d){
     if(z.bt<=0){ z.bst=2; z.bt=GI_SWING; if(giantSmash(z)) return true; }
   } else {
     z.bt-=dt;
-    if(z.bt<=0){ z.bst=0; z.mcd=GI_CD; }
+    if(z.bt<=0){ z.bst=0; z.mcd=GI_CD; z.ga=z.ga?0:1; }
   }
   return false;
 }
 function drawGiant(z){
-  const px=z.x*T, py=z.y*T, fl=z.flash>0, dir=((z.bfx-z.bfy)>=0)?1:-1;
+  const px=z.x*T, py=z.y*T, fl=z.flash>0, dir=((z.bfx-z.bfy)>=0)?1:-1, sweep=(z.ga===1), wind=sweep?GI_SW_WIND:GI_WIND;
   const moving=(z.bst===0&&(z.aware||z.sus<=0)), bob=moving?Math.sin(z.t*5)*1.2:0, sw=moving?Math.sin(z.t*5)*2.5:0;
   let a=.5;
-  if(z.bst===1){ const k=1-Math.max(0,z.bt)/GI_WIND; a=.5+(-2.6-.5)*k; }
-  else if(z.bst===2){ const k=1-Math.max(0,z.bt)/GI_SWING; a=-2.6+(1.5+2.6)*k; }
+  if(z.bst===1){ const k=1-Math.max(0,z.bt)/wind; a=.5+((sweep?-1.7:-2.6)-.5)*k; }
+  else if(z.bst===2){ const k=1-Math.max(0,z.bt)/GI_SWING; a=(sweep?-1.7:-2.6)+(1.5-(sweep?-1.7:-2.6))*k; }
+  const angry=(z.bst===1||z.bst===2);
   ctx.save();
   ctx.fillStyle='rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(px,py+9,21,8,0,0,6.283); ctx.fill();
   ctx.translate(px,py+9); ctx.scale(1.95,1.95); ctx.translate(-px,-(py+9));
-  const skin=fl?'#fff':'#8a9d78', dk=fl?'#fff':'#5e6f4e', cl=fl?'#fff':'#7a5232', cd=fl?'#fff':'#5a3a20';
+  const skin=fl?'#fff':'#8a9d78', dk=fl?'#fff':'#5e6f4e', cl=fl?'#fff':'#7a5232', cd=fl?'#fff':'#5a3a20', hair=fl?'#fff':'#2e2418';
   ctx.fillStyle=dk; ctx.fillRect(px-6,py-2,5,10+sw*.3); ctx.fillRect(px+1,py-2,5,10-sw*.3);
   ctx.fillStyle=cl; ctx.fillRect(px-8,py-17+bob,16,17);
   ctx.fillStyle=cd; ctx.fillRect(px-8,py-5+bob,16,3);
-  ctx.fillStyle=skin; ctx.beginPath(); ctx.arc(px,py-23+bob,6.2,0,6.283); ctx.fill();
-  ctx.fillStyle=fl?'#fff':'#ffcf40'; ctx.beginPath(); ctx.arc(px+dir*2,py-24+bob,1.3,0,6.283); ctx.arc(px+dir*5,py-24+bob,1.1,0,6.283); ctx.fill();
-  ctx.fillStyle=fl?'#fff':'#3a2a1a'; ctx.fillRect(px+dir*1-2,py-20+bob,5,1.6);
-  const sx=px+dir*8, sy=py-15+bob, ex=sx+dir*Math.sin(a)*8, ey=sy+Math.cos(a)*8, cx2=ex+dir*Math.sin(a)*24, cy2=ey+Math.cos(a)*24;
-  ctx.strokeStyle=skin; ctx.lineWidth=4.5; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex,ey); ctx.stroke();
-  ctx.strokeStyle=fl?'#fff':'#8a5a2b'; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(ex,ey); ctx.lineTo(cx2,cy2); ctx.stroke();
-  ctx.fillStyle=fl?'#fff':'#6e4520'; ctx.beginPath(); ctx.arc(cx2,cy2,4.6,0,6.283); ctx.fill();
-  ctx.fillStyle=fl?'#fff':'#c9c9c9'; for(let k=0;k<3;k++){ ctx.fillRect(cx2+dir*Math.cos(a)*(k-1)*3-1,cy2-dir*Math.sin(a)*(k-1)*3-1,2,2); }
+  const hx=px+dir*1.5, hy=py-23+bob;
+  ctx.fillStyle=skin; ctx.beginPath(); ctx.moveTo(hx-dir*6,hy-1); ctx.lineTo(hx-dir*11,hy-5); ctx.lineTo(hx-dir*6,hy-5); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hx+dir*5,hy-1); ctx.lineTo(hx+dir*9,hy-5); ctx.lineTo(hx+dir*5,hy-5); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(hx,hy,6.8,7.2,0,0,6.283); ctx.fill();
+  ctx.fillStyle=hair; ctx.beginPath(); ctx.ellipse(hx-dir*.5,hy-4.6,6.6,3.6,0,Math.PI,6.283); ctx.fill();
+  ctx.fillStyle=fl?'#fff':'#ffffff'; ctx.beginPath(); ctx.ellipse(hx+dir*0,hy-1,2.3,2,0,0,6.283); ctx.ellipse(hx+dir*5,hy-1,2.3,2,0,0,6.283); ctx.fill();
+  ctx.fillStyle=fl?'#fff':(angry?'#e02020':'#d4a010'); ctx.beginPath(); ctx.arc(hx+dir*.8,hy-1,1.15,0,6.283); ctx.arc(hx+dir*5.8,hy-1,1.15,0,6.283); ctx.fill();
+  ctx.strokeStyle=hair; ctx.lineWidth=1.7; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(hx-dir*2.4,hy-4.2+(angry?.4:-.6)); ctx.lineTo(hx+dir*2.6,hy-3.6-(angry?-1.2:0)); ctx.moveTo(hx+dir*2.8,hy-3.6-(angry?-1.2:0)); ctx.lineTo(hx+dir*8,hy-4.4+(angry?.4:-.6)); ctx.stroke();
+  ctx.fillStyle=dk; ctx.beginPath(); ctx.moveTo(hx+dir*3,hy); ctx.lineTo(hx+dir*8.2,hy+3.3); ctx.lineTo(hx+dir*3,hy+3.4); ctx.closePath(); ctx.fill();
+  ctx.fillStyle=fl?'#fff':'#2a1410'; ctx.fillRect(Math.min(hx-dir*1.5,hx+dir*6.5),hy+4.2,8,angry?3.2:2);
+  ctx.fillStyle=fl?'#fff':'#f4efe0';
+  ctx.beginPath(); ctx.moveTo(hx-dir*.5,hy+4.2); ctx.lineTo(hx+dir*.9,hy+4.2); ctx.lineTo(hx+dir*.2,hy+2.2); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hx+dir*4.8,hy+4.2); ctx.lineTo(hx+dir*6.3,hy+4.2); ctx.lineTo(hx+dir*5.5,hy+2.2); ctx.closePath(); ctx.fill();
+  const sx=px+dir*8, sy=py-15+bob, ex=sx+dir*Math.sin(a)*8, ey=sy+Math.cos(a)*8, cx2=ex+dir*Math.sin(a)*26, cy2=ey+Math.cos(a)*26;
+  ctx.strokeStyle=skin; ctx.lineWidth=4.5; ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex,ey); ctx.stroke();
+  const ux=(cx2-ex)/26, uy=(cy2-ey)/26, nx=-uy, ny=ux;
+  ctx.fillStyle=fl?'#fff':'#8a5a2b'; ctx.beginPath(); ctx.moveTo(ex+nx*1.5,ey+ny*1.5); ctx.lineTo(cx2+nx*3.6,cy2+ny*3.6); ctx.lineTo(cx2-nx*3.6,cy2-ny*3.6); ctx.lineTo(ex-nx*1.5,ey-ny*1.5); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle=fl?'#fff':'#5f3b18'; ctx.lineWidth=.8;
+  for(let k=1;k<=3;k++){ const t=k*.25, bx=ex+ux*26*t, by=ey+uy*26*t, w=1.5+2.1*t; ctx.beginPath(); ctx.moveTo(bx+nx*w*.7,by+ny*w*.7); ctx.lineTo(bx-nx*w*.2,by-ny*w*.2); ctx.stroke(); }
   ctx.restore();
   drawAlert(z,px,py-62);
   if(z.hp<z.maxhp){ ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(px-22,py-54,44,5); ctx.fillStyle='#e0553a'; ctx.fillRect(px-22,py-54,44*Math.max(0,z.hp)/z.maxhp,5); }
@@ -4095,10 +4126,20 @@ function drawGiant(z){
 function drawGiantGround(time){
   for(const z of zombies){
     if(!z.giant||z.bst===0||z.fading) continue;
-    const fx=z.bfx, fy=z.bfy, ox=z.x, oy=z.y, a=z.bst===2?.55:.22+.3*Math.min(1,1-Math.max(0,z.bt)/GI_WIND);
-    const p=[[.2,-1],[GI_LEN,-1],[GI_LEN,1],[.2,1]].map(c=>[(ox+fx*c[0]-fy*c[1])*T,(oy+fy*c[0]+fx*c[1])*T]);
-    ctx.fillStyle='rgba(255,70,40,'+a.toFixed(3)+')'; ctx.beginPath(); ctx.moveTo(p[0][0],p[0][1]); for(let k=1;k<4;k++) ctx.lineTo(p[k][0],p[k][1]); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle='rgba(255,170,60,'+(a+.3).toFixed(3)+')'; ctx.lineWidth=2; ctx.stroke();
+    const sweep=(z.ga===1), wind=sweep?GI_SW_WIND:GI_WIND;
+    const fx=z.bfx, fy=z.bfy, ox=z.x, oy=z.y, a=z.bst===2?.55:.22+.3*Math.min(1,1-Math.max(0,z.bt)/wind);
+    ctx.fillStyle='rgba(255,70,40,'+a.toFixed(3)+')'; ctx.strokeStyle='rgba(255,170,60,'+(a+.3).toFixed(3)+')'; ctx.lineWidth=2;
+    ctx.beginPath();
+    if(!sweep){
+      const hw=GI_WID/2, p=[[.2,-hw],[GI_LEN,-hw],[GI_LEN,hw],[.2,hw]].map(c=>[(ox+fx*c[0]-fy*c[1])*T,(oy+fy*c[0]+fx*c[1])*T]);
+      ctx.moveTo(p[0][0],p[0][1]); for(let k=1;k<4;k++) ctx.lineTo(p[k][0],p[k][1]); ctx.closePath();
+    } else {
+      const a0=Math.atan2(fy,fx);
+      ctx.moveTo(ox*T,oy*T);
+      for(let k=0;k<=12;k++){ const an=a0-Math.PI/4+k*(Math.PI/2)/12; ctx.lineTo((ox+Math.cos(an)*GI_SW_R)*T,(oy+Math.sin(an)*GI_SW_R)*T); }
+      ctx.closePath();
+    }
+    ctx.fill(); ctx.stroke();
   }
 }
 function restoreGiant(b){
@@ -5977,7 +6018,7 @@ function mpApplyObjs(m){
     for(const k in m[c]){ const s=m[c][k]; if(s===null){ delete o[k]; delete b[k]; } else { o[k]=JSON.parse(s); b[k]=s; } } }
 }
 /* ---- ข้อมูลผู้เล่น / ศัตรู ---- */
-const ZDYN=['x','y','z','hp','fx','fy','fade','flash','fuse','burn','bst','blen','bt','bdx','bdy','bmax','bfx','bfy','rt','rox','roy','hst','ht','bs','aw','aware','sus','alT','agg','fading','pw','ptx','pty','dw'];
+const ZDYN=['x','y','z','hp','fx','fy','fade','flash','fuse','burn','bst','blen','bt','bdx','bdy','bmax','bfx','bfy','rt','rox','roy','hst','ht','bs','aw','aware','sus','alT','agg','fading','pw','ptx','pty','dw','ga'];
 const ZBOOL={aw:1,aware:1,agg:1,fading:1};
 const ADYN=['x','y','hp','flash','flee','face','vx','vy'];
 const NOBOOL={};
